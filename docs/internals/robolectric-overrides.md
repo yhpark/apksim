@@ -64,7 +64,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   missing file; `CompatChangeTest.chmodAppliesTheMode`).
   Counts reset per launch (`AppInfo.load`) and per test (`SimRunner.resetState`; `CompatChangeTest.gapsCommandAnswers`).
   `ci-smoke.sh` (app part) prints `gaps` and, with `GAPS_CHECK=strict` (ci.yml's app and arm64 legs; a warning
-  elsewhere), fails for anything beyond the baseline and the eight open gaps its `known` list names with what each gets
+  elsewhere), fails for anything beyond the baseline and the ten open gaps its `known` list names with what each gets
   wrong. Of the 24 natives CI's legs called before that (the same 21 in 36 runs, three more that hang on the collector
   or timing), 15 went into the baseline (setup and teardown of media, sensor and VelocityTracker objects that shadows
   stand in for, two Binder calls to the driver), three got shadows and six are open. The three: `MotionEvent`'s cursor

@@ -481,7 +481,7 @@ jobs:
           compression-level: 0
           retention-days: 2
 
-  # Each image's checks in six balanced legs side by side (~4-6.5 min each): app, serve, device-replay, crawl, and
+  # Each image's checks in legs side by side (~4-6.5 min each): app, serve, device-replay, crawl, and
   # the androidTest suite in two shards (--isolate -j 2 --shards 2, run as another repository's CI would run it:
   # one container, the image's own instrument.py). After a promotion they check the released images themselves, pulled
   # by digest, with the candidate's test app; not on main (candidates).
@@ -498,7 +498,9 @@ jobs:
       fail-fast: false  # every leg's failures from one run
       matrix:
         arch: [amd64, arm64]
-        leg: [app, serve, device-replay, crawl, tests-0, tests-1]
+        # On a pull request only what ci.yml does not run: the suite through the image's own instrument.py. Its legs run
+        # every smoke part on the amd64 image, and its arm64 ones when a change can differ there (docker/ and the like).
+        leg: ${{ fromJSON(github.event_name == 'pull_request' && '["tests-0","tests-1"]' || '["app","serve","device-replay","crawl","tests-0","tests-1"]') }}
     env:
       IMAGE: ghcr.io/${{ github.repository }}
       PROMOTED: ${{ needs.promote.outputs.promoted == 'true' }}
@@ -546,7 +548,7 @@ jobs:
       - name: Smoke test (${{ matrix.leg }})
         if: "!startsWith(matrix.leg, 'tests-')"
         env:
-          SMOKE_PARTS: ${{ matrix.leg == 'device-replay' && 'device replay' || matrix.leg }}
+          SMOKE_PARTS: ${{ fromJSON('{"app":"app timing","serve":"serve","device-replay":"device replay","crawl":"crawl evidence"}')[matrix.leg] }}
         run: |
           APK=testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk
           if [ "${{ matrix.arch }}" = amd64 ]; then

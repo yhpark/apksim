@@ -15,6 +15,10 @@ MINIFIED_APK = "testapks/composeapp/app/build/outputs/apk/minified/app-minified.
 CHECKS = [
     ("Test-run CPU gate self-test", [sys.executable, "scripts/test-cpu-gate.py", "--self-test"]),
     ("throughput.py check", [sys.executable, "scripts/throughput-check.py"]),
+    ("instrument.py check (test processes that die, against a stand-in apksim)", [sys.executable, "scripts/instrument-check.py"]),
+    ("Test process capacity check", [sys.executable, "scripts/capacity-check.py"]),
+    ("Every image check has a CI leg", ["scripts/ci-leg.sh", "--check"]),
+    ("Test suites file check", [sys.executable, "scripts/suites-check.py"]),
     ("network tap check", ["scripts/check-net-tap.sh"]),
     ("h2 check", ["scripts/check-h2-tunnel.sh"]),
     ("Heap trim check", ["scripts/check-heap-trim.sh"]),

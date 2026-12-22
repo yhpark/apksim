@@ -1334,7 +1334,7 @@ def run_scenario(item):
             (f"{len(calls) // 2} processes, not the number printed", sc == "auto-shards"
              and not re.search(rf"^\d.* cores?\b.*: {len(calls) // 2} shards?$", err, re.M)),
             ("not as many workers as printed", sc == "auto-workers" and not re.search(
-                rf"^\d.* cores?\b.*: {len(read(os.path.join(d, 'workers')).split())} workers?$", err, re.M)),
+                rf"^\d.* cores?\b.*: {len(read(os.path.join(d, 'workers')).split())} workers?(, at most \d+ booted ahead)?$", err, re.M)),
             ("the number of processes not printed", sc == "auto-isolate"
              and not re.search(r"^\d.* cores?\b.*: \d+ process(es)? at a time, \d+ booted ahead$", err, re.M)),
             ("not sized for the container engine's machine", sc == "pool-docker-auto"
