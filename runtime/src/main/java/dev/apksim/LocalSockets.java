@@ -316,7 +316,33 @@ public final class LocalSockets {
       applyMode(path, mode);
     }
 
+    /** Os.fchmod: {@link #chmod} of the file the descriptor has open; what is no file with a path (a pipe, a deleted file) keeps its mode. */
+    @Implementation
+    protected void fchmod(FileDescriptor fd, int mode) throws android.system.ErrnoException {
+      requireValid(fd, "fchmod");
+      String path;
+      try {
+        path = Descriptors.path(fd);
+      } catch (IOException e) {
+        return;
+      }
+      applyMode(path, mode);
+    }
+
     // Who owns a file, and its extended attributes: FileAttributes.
+    @Implementation
+    @Override
+    public android.system.StructStat stat(String path) throws android.system.ErrnoException {
+      return FileAttributes.owned(super.stat(path), path);  // lstat's too, which asks this one
+    }
+
+    @Implementation
+    @Override
+    protected android.system.StructStat fstat(FileDescriptor fd) throws android.system.ErrnoException {
+      android.system.StructStat s = super.fstat(fd);
+      return fd != null && fd.valid() ? FileAttributes.owned(s) : s;
+    }
+
     @Implementation
     protected void chown(String path, int uid, int gid) throws android.system.ErrnoException {
       FileAttributes.chown("chown", path, uid, gid);

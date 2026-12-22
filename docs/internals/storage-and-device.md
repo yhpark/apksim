@@ -157,7 +157,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     the 5%, at most 500 MB, the system keeps).
   - There is no index kept up behind the app's back: each call compares the rows with the files. With 3,000 pictures
     (M-series Mac) the first query after they arrive reads them all in 1.1 s, and each later one takes about 27 ms.
-  - What tells a pushed file from the app's own is the extended attribute `user.apksim.pushed`. A file system without user attributes
+  - What tells a pushed file from the app's own is the extended attribute `user.apksim.pushed`, which the app's own calls do not show or remove (robolectric-overrides.md). A file system without user attributes
     keeps none: the file is then listed without READ_MEDIA_*, and the log says so once.
   - `MediaStoreTest` in the suite states a device's behaviour; `scripts/slot-check.sh` has the download that outlives its
     process, `adb pull` of it and a pushed file the app may not see (`apksim://slot`'s "media:" line).

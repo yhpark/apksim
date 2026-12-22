@@ -20,7 +20,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.io.FileDescriptor
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.nio.ReadOnlyBufferException
+import java.nio.file.Files
+import java.nio.file.attribute.UserDefinedFileAttributeView
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,7 +165,13 @@ class FrameworkNativesTest {
         errno("$name to root", OsConstants.EPERM) { call(0, -1) }
         errno("$name to another app", OsConstants.EPERM) { call(own + 1, own) }
         errno("$name to root's group", OsConstants.EPERM) { call(-1, 0) }
+        // A file takes the owner another of the app's has, as code that replaces a file gives it.
+        for (s in listOf(Os.stat(file.path), Os.lstat(file.path), Os.fstat(open.fd), Os.stat(context.cacheDir.path))) {
+          assertEquals("st_uid", own, s.st_uid)
+          call(s.st_uid, if (s.st_gid == Os.stat(file.path).st_gid) s.st_gid else -1)
+        }
       }
+      assertEquals("the system's files are root's", 0, Os.stat("/system").st_uid)
     }
     file.delete()
     errno("chown of nothing", OsConstants.ENOENT) { Os.chown(file.path, own, own) }
@@ -170,11 +179,25 @@ class FrameworkNativesTest {
     errno("fchown of a closed file", OsConstants.EBADF) { Os.fchown(FileDescriptor(), own, own) }
   }
 
+  /** The mode through a descriptor is the file's, as Os.chmod's. */
+  @Test
+  fun fchmodAppliesTheMode() {
+    val file = File.createTempFile("mode", null, context.cacheDir)
+    RandomAccessFile(file, "rw").use { open ->
+      Os.fchmod(open.fd, 0b100_000_000)  // 0400
+      assertFalse("0400 can be written", file.canWrite())
+      Os.fchmod(open.fd, 0b110_000_000)
+      assertTrue("0600 cannot be written", file.canWrite())
+    }
+    file.delete()
+    errno("fchmod of a closed file", OsConstants.EBADF) { Os.fchmod(FileDescriptor(), 0b110_000_000) }
+  }
+
   @Test
   fun extendedAttributesAreKeptWithTheFile() {
     val file = File.createTempFile("attributes", null, context.cacheDir)
     val folder = File(file.path + ".dir").apply { mkdir() }
-    val (one, two) = "user.apksim.one" to "user.two"
+    val (one, two) = "user.one" to "user.two"
     val (create, replace) = 1 to 2  // Linux's; OsConstants.XATTR_CREATE and XATTR_REPLACE are hidden
     for (path in listOf(file.path, folder.path)) {
       fun names() = Os.listxattr(path).filter { !it.startsWith("security.") }.sorted()  // a device lists SELinux's
@@ -209,5 +232,21 @@ class FrameworkNativesTest {
     errno("getxattr of no file", OsConstants.ENOENT) { Os.getxattr(moved.path, two) }
     errno("setxattr of no file", OsConstants.ENOENT) { Os.setxattr(moved.path, two, byteArrayOf(1), 0) }
     errno("listxattr of no file", OsConstants.ENOENT) { Os.listxattr(moved.path) }
+  }
+
+  /** What apksim notes on a file put on /sdcard from outside (MediaStore's owner) is in no device's list, nor the app's to take off. */
+  @Test
+  fun apksimsMarkOnAPushedFileIsNotTheApps() {
+    val file = File.createTempFile("pushed", null, context.cacheDir)
+    val host = Files.getFileAttributeView(file.toPath(), UserDefinedFileAttributeView::class.java)
+    assumeNotNull(host)  // a device has none
+    host.write("apksim.pushed", ByteBuffer.wrap(byteArrayOf(1)))
+    val mark = "user.apksim.pushed"
+    assertEquals(emptyList<String>(), Os.listxattr(file.path).toList())
+    errno("getxattr", OsConstants.ENODATA) { Os.getxattr(file.path, mark) }
+    errno("removexattr", OsConstants.ENODATA) { Os.removexattr(file.path, mark) }
+    errno("setxattr", OsConstants.EPERM) { Os.setxattr(file.path, mark, byteArrayOf(), 0) }
+    assertEquals(listOf("apksim.pushed"), host.list())
+    file.delete()
   }
 }

@@ -17,6 +17,8 @@
 #include <langinfo.h>
 #include <libgen.h>
 #include <limits.h>
+#include <linux/netlink.h>
+#include <linux/rtnetlink.h>
 #include <locale.h>
 #include <malloc.h>
 #include <math.h>
@@ -393,6 +395,16 @@ const char *check_messages(void) {
   if (syscall(__NR_sendmmsg, file, s, 1, 0) != -1 || errno != ENOTSOCK) FAIL("the sendmmsg system call: errno %d", errno);
   if (sendmmsg(pair[0], own, 1, 0) != 1 || syscall(__NR_recvmmsg, pair[1], memcpy(many, fresh, sizeof many), 4, MSG_DONTWAIT, NULL) != 1 || many[0].msg_len != 3)
     FAIL("the recvmmsg system call: errno %d", errno);
+  // The addresses of the interfaces, whose socket is not a real one on a Mac.
+  struct { struct nlmsghdr h; struct ifaddrmsg m; } ask = {{sizeof ask, RTM_GETADDR, NLM_F_REQUEST | NLM_F_DUMP, 7, 0}, {0}};
+  struct iovec question = {&ask, sizeof ask}, answer = {big, sizeof big};
+  struct mmsghdr q = {{NULL, 0, &question, 1}}, a = {{NULL, 0, &answer, 1}};
+  int nl = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE);
+  if (nl < 0 || sendmmsg(nl, &q, 1, 0) != 1 || q.msg_len != sizeof ask) FAIL("sendmmsg to netlink: errno %d", errno);
+  struct nlmsghdr *first = (struct nlmsghdr *)big;
+  if ((n = recvmmsg(nl, &a, 1, 0, NULL)) != 1 || a.msg_len < sizeof *first || first->nlmsg_type != RTM_NEWADDR || first->nlmsg_seq != 7)
+    FAIL("recvmmsg from netlink is %d (errno %d), %u bytes, type %d", n, errno, a.msg_len, first->nlmsg_type);
+  close(nl);
   close(file);
   close(in);
   close(out);
@@ -441,6 +453,18 @@ const char *check_attributes(const char *dir) {
   close(fd);
   unlink(link);
   unlink(p);
+  return "ok";
+}
+
+// The file "pushed" has apksim's own mark (NativeLoaderTest), which is not there for the app.
+const char *check_pushed(const char *dir) {
+  char p[512], v[16];
+  snprintf(p, sizeof p, "%s/pushed", dir);
+  ssize_t n = listxattr(p, v, sizeof v);
+  if (n) FAIL("listxattr is %zd, errno %d", n, errno);
+  ERRNO(getxattr(p, "user.apksim.pushed", v, sizeof v), ENODATA);
+  ERRNO(removexattr(p, "user.apksim.pushed"), ENODATA);
+  ERRNO(setxattr(p, "user.apksim.pushed", "", 0, 0), EPERM);
   return "ok";
 }
 

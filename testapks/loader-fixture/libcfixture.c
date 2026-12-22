@@ -425,6 +425,7 @@ const char *check_text(const char *dir);
 const char *check_transfers(const char *dir);
 const char *check_messages(void);
 const char *check_attributes(const char *dir);
+const char *check_pushed(const char *dir);
 // processorfixture.c
 const char *check_processors(void);
 const char *check_kernel_files(void);
@@ -454,6 +455,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "transfers")    ? check_transfers(dir)
                   : !strcmp(name, "messages")     ? check_messages()
                   : !strcmp(name, "attributes")   ? check_attributes(dir)
+                  : !strcmp(name, "pushed")       ? check_pushed(dir)
                   : !strcmp(name, "processors")   ? check_processors()
                   : !strcmp(name, "kernelFiles")  ? check_kernel_files()
                   : !strcmp(name, "ownMemory")    ? check_own_memory()

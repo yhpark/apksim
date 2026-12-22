@@ -85,8 +85,10 @@ static int s_fstatvfs(int fd, AStatvfs *a) { struct statfs h; return to_statvfs(
 // ---------------------------------------------------------------- extended attributes
 // macOS's calls have more arguments, other flags and ENOATTR. An app's own are the "user." ones of files and folders,
 // kept by that name on the host's file, as Java's are (dev.apksim.FileAttributes, whose rules these are); the host's
-// others (com.apple.quarantine) are not listed.
+// others (com.apple.quarantine) are not listed, nor apksim's own (MediaStoreProvider.markPushed): not there for the app.
+#define APKSIMS "user.apksim."
 enum { A_XATTR_CREATE = 1, A_XATTR_REPLACE = 2, A_XATTR_SIZE_MAX = 65536 };
+enum { GET, REMOVE, SET };
 typedef struct { const char *path; int fd, options; } File;  // path, or fd when there is none
 
 static ssize_t attr_result(ssize_t r) {
@@ -94,7 +96,7 @@ static ssize_t attr_result(ssize_t r) {
   return r;
 }
 // 0 when the app may have an attribute of that name on that file; else as the kernel refuses (-1, errno).
-static int attr_refused(File f, const char *name, int write) {
+static int attr_refused(File f, const char *name, int write) {  // GET, or a REMOVE or SET
   size_t n = strlen(name);
   if (!n || n > 255) return fail(ERANGE);
   struct stat s;
@@ -103,17 +105,18 @@ static int attr_refused(File f, const char *name, int write) {
   if (!strncmp(name, "trusted.", 8)) return fail(write ? EPERM : ENODATA);
   if (strncmp(name, "user.", 5)) return fail(EOPNOTSUPP);
   if (!S_ISREG(s.st_mode) && !S_ISDIR(s.st_mode)) return fail(write ? EPERM : ENODATA);
+  if (!strncmp(name, APKSIMS, sizeof APKSIMS - 1)) return fail(write == SET ? EPERM : ENODATA);
   return name[5] ? 0 : fail(EINVAL);
 }
 static ssize_t attr_get(File f, const char *name, void *v, size_t n) {
-  if (attr_refused(f, name, 0)) return -1;
+  if (attr_refused(f, name, GET)) return -1;
   if (!n) v = NULL;
   return attr_result(f.path ? getxattr(f.path, name, v, n, 0, f.options) : fgetxattr(f.fd, name, v, n, 0, 0));
 }
 static int attr_set(File f, const char *name, const void *v, size_t n, int flags) {
   if (flags & ~(A_XATTR_CREATE | A_XATTR_REPLACE)) return fail(EINVAL);
   if (n > A_XATTR_SIZE_MAX) return fail(E2BIG);
-  if (attr_refused(f, name, 1)) return -1;
+  if (attr_refused(f, name, SET)) return -1;
   int options = f.options | (flags & A_XATTR_CREATE ? XATTR_CREATE : 0);
   if (flags & A_XATTR_REPLACE) {
     // Both flags: there is no such file, as on Linux (macOS refuses them together).
@@ -123,7 +126,7 @@ static int attr_set(File f, const char *name, const void *v, size_t n, int flags
   return (int)attr_result(f.path ? setxattr(f.path, name, v, n, 0, options) : fsetxattr(f.fd, name, v, n, 0, options));
 }
 static int attr_remove(File f, const char *name) {
-  if (attr_refused(f, name, 1)) return -1;
+  if (attr_refused(f, name, REMOVE)) return -1;
   return (int)attr_result(f.path ? removexattr(f.path, name, f.options) : fremovexattr(f.fd, name, 0));
 }
 static ssize_t attr_list(File f, char *out, size_t n) {
@@ -143,7 +146,7 @@ static ssize_t attr_list(File f, char *out, size_t n) {
     size_t used = 0;
     for (char *s = all; s < all + got;) {
       size_t len = strlen(s) + 1;
-      if (!strncmp(s, "user.", 5)) memmove(all + used, s, len), used += len;
+      if (!strncmp(s, "user.", 5) && strncmp(s, APKSIMS, sizeof APKSIMS - 1)) memmove(all + used, s, len), used += len;
       s += len;
     }
     int fits = !n || used <= n;

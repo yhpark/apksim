@@ -4,6 +4,7 @@ import android.os.Process;
 import android.os.UserHandle;
 import android.system.ErrnoException;
 import android.system.OsConstants;
+import android.system.StructStat;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +17,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.UserDefinedFileAttributeView;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Who owns a file and its extended attributes, as android.system.Os answers an app (LocalSockets.ShadowSimLinux; issue
@@ -24,7 +26,8 @@ import java.util.List;
  * <p>The files are the app's on a device, so chown to its own ids (or -1, which leaves one) changes nothing and succeeds,
  * and to any other is EPERM: the host's owner is never changed, and is not asked. The attributes an app may set are the
  * "user." ones of files and folders. They are kept by that name on the host's file, so they go with it, last as long,
- * and native code sees them too (native/bionic_sys.c has the same rules; on Linux the kernel's are these).
+ * and native code sees them too (native/bionic_sys.c has the same rules; on Linux the kernel's are these). apksim's own
+ * ({@link #APKSIMS}) are not there for the app.
  */
 final class FileAttributes {
   private FileAttributes() {}
@@ -45,6 +48,27 @@ final class FileAttributes {
     return gid == uid || gid == UserHandle.getCacheAppGid(uid) || gid == UserHandle.getSharedAppGid(uid)
         || gid == UserHandle.getUserGid(UserHandle.getUserId(uid));
   }
+
+  /** The top folders of a device's root file system, where files are root's. */
+  private static final Set<String> SYSTEM =
+      Set.of("system", "system_ext", "vendor", "product", "odm", "apex", "proc", "sys", "dev", "etc", "bin");
+
+  /** Robolectric's answer for a file, whose owner is always 0, with the app's ids where {@link #requireOwnIds} takes them. */
+  static StructStat owned(StructStat s, String path) {
+    if (path == null) return s;
+    Path p = Path.of(path).normalize();
+    if (p.isAbsolute() && (p.getNameCount() == 0 || SYSTEM.contains(p.getName(0).toString()))) return s;
+    return Files.exists(p, LinkOption.NOFOLLOW_LINKS) ? owned(s) : s;
+  }
+
+  static StructStat owned(StructStat s) {
+    int uid = Process.myUid();
+    return new StructStat(s.st_dev, s.st_ino, s.st_mode, s.st_nlink, uid, uid, s.st_rdev, s.st_size, s.st_atim, s.st_mtim,
+        s.st_ctim, s.st_blksize, s.st_blocks);
+  }
+
+  /** What the names of apksim's own attributes begin with, after "user.". */
+  static final String APKSIMS = "apksim.";
 
   static final int CREATE = 1, REPLACE = 2;  // Linux's XATTR_*
   private static final int VALUE_MAX = 65536, NAME_MAX = 255;
@@ -99,7 +123,7 @@ final class FileAttributes {
     Path p = Path.of(path);
     if (!Files.exists(p)) throw new ErrnoException("listxattr", missing(p));
     if (!Files.isRegularFile(p) && !Files.isDirectory(p)) return new String[0];
-    return names("listxattr", view(p)).stream().map(n -> USER + n).toArray(String[]::new);
+    return names("listxattr", view(p)).stream().filter(n -> !n.startsWith(APKSIMS)).map(n -> USER + n).toArray(String[]::new);
   }
 
   /** The file's attributes, for an attribute the app may have there: the kernel's checks before it asks the file system. */
@@ -117,6 +141,8 @@ final class FileAttributes {
       refused = OsConstants.EOPNOTSUPP;
     } else if (!Files.isRegularFile(p) && !Files.isDirectory(p)) {
       refused = write ? OsConstants.EPERM : OsConstants.ENODATA;  // and a pipe is not opened, which would wait for its writer
+    } else if (name.startsWith(APKSIMS, USER.length())) {
+      refused = call.equals("setxattr") ? OsConstants.EPERM : OsConstants.ENODATA;
     } else if (length == USER.length()) {
       refused = OsConstants.EINVAL;
     } else if (!permits(p, write)) {

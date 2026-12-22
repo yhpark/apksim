@@ -80,10 +80,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - `libcore.io.Linux.chown`, with `lchown` and `fchown` (`FileAttributes`): the app's own uid, its own, cache, shared and user
     groups and -1 succeed and change nothing, any other id is EPERM, a missing file ENOENT; before, all succeeded.
     ContextImpl asks for the cache group as it makes the cache folders. Not done: groups a permission gives (inet), and a file of the host's
-    that would not be the app's (EPERM on a device).
+    that would not be the app's (EPERM on a device). `stat`, `lstat` and `fstat` answer the app's uid as owner and group too (Robolectric's
+    are 0, so giving a file the owner another has would be EPERM), and 0 for the system's folders (`/system`, `/proc`, `/dev`...). Still
+    Robolectric's: inode 0, an empty answer for a missing file, and for `fstat` nothing but the owner; a group of shared storage
+    (`media_rw`) is not told. `fchmod`, which did nothing, is `chmod` of the file the descriptor has open.
   - `libcore.io.Linux.setxattr`, with `getxattr`, `listxattr` and `removexattr`: `user.` attributes, kept on the host's file through the JDK
     (macOS's and Linux's own, named alike), with the kernel's answers for flags, names and other namespaces (native.md, the same rules for native code). Before, nothing was kept, and
-    `getxattr` and `listxattr` were null. EOPNOTSUPP where the host's file system has no attributes. Not done: external storage takes
+    `getxattr` and `listxattr` were null. Names under `user.apksim.` are apksim's (`markPushed`): not listed, ENODATA, and EPERM to set. EOPNOTSUPP where the host's file system has no attributes. Not done: external storage takes
     them too, where a device's (FUSE) may refuse.
   `-Dapksim.gaps=false` (cold launches: a standby has read it) binds them all plainly;
   `CallSiteCheck` covers counting, the baseline and both bindings.

@@ -484,10 +484,11 @@ static int net_recvmmsg(int fd, AMMsgHdr *m, unsigned n, int flags, struct times
     int64_t now = now_ns(), most = (INT64_MAX - now) / 1000000000 - 1;
     end = now + (timeout->tv_sec < most ? timeout->tv_sec : most) * 1000000000 + timeout->tv_nsec;
   }
-  // An error the socket holds from before comes first, and is taken by being told; also EBADF and ENOTSOCK.
+  // An error the socket holds from before comes first, and is taken by being told; also EBADF and ENOTSOCK. The
+  // emulated netlink socket's descriptor holds one of its own: its other end is closed.
   int held = 0;
   socklen_t size = sizeof held;
-  if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &held, &size)) return mm_fail(errno);
+  if (nl_slot(fd) < 0 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &held, &size)) return mm_fail(errno);
   if (held) return mm_fail(held);
   unsigned done = 0;
   while (done < n) {
