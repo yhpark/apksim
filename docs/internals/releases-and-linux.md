@@ -111,8 +111,8 @@ started at the merge, let alone its legs, can be much faster; a build started *b
   `image` per architecture, pushed as `ghcr.io/aglose/apksim-candidate:ARCH` (a tag each push moves) with the digest
   in the `candidate-ARCH` artifact, and `package` (the tarball, checked as an installed copy as before; the `dist`
   artifact). Artifacts are kept 7 days. No legs on `main`: ci.yml checks every change, and the legs run on what is
-  released. `image` and `package` build the runtime while `apks` builds the test app and then wait for its artifact
-  (`scripts/ci-wait-artifact.sh`; `needs: apks` would start them ~1.5 min later), and the Mac job no longer builds a
+  released. `image` and `package` start after `apks` (beside it, they waited for its artifact on their runners, up to half
+  an hour while it was queued: scripts-docs-ci.md "How long a pull request waits"), and the Mac job no longer builds a
   test app of its own (4.7 of its 8.6 min): the tarball's `testapp.sha256` and the release's test app are `apks`'s,
   the one the images train on. A newer push to `main` cancels the older run. A push that changes only `docs/`,
   `website/`, `.claude/`, README.md, AGENTS.md or CLAUDE.md builds none (`paths-ignore`; path filters never apply to

@@ -296,7 +296,7 @@ An `--jvm -Xmx` of 32 GB or more still turns the cache off (31 GB keeps it).
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, on `ubuntu-latest` (a change to docs alone
 skips the build and the tests, and a newer push cancels the older run): it fetches the libraries (`gradle deps`),
 compiles the runtime with JDK 24 (`scripts/build.sh` takes `JAVA_HOME` on Linux), builds the test app and the image
-(`scripts/docker-build.sh`) in its `build` job, with `quick-checks` (`scripts/run-quick-checks.py`) beside it, then runs six
+(`scripts/docker-build.sh`) in its `build` job, then runs `quick-checks` (`scripts/run-quick-checks.py`) and six
 `linux` legs (`app`, `serve`, `replay`, `crawl`, `suites`, `options`) side by side. `scripts/ci-leg.sh LEG` runs one: parts
 of `scripts/ci-smoke.sh` (`SMOKE_PARTS`: `app`, `timing`, `device`, `replay`, `crawl`, `evidence`, `serve`) and of
 `scripts/ci-tests.sh` (the test app's androidTest suite). The smoke test checks the first

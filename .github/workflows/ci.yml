@@ -1,6 +1,6 @@
 # `build` builds the runtime, the test app and the Linux image once (with a GHCR BuildKit cache, and the libraries and the
 # test app from Actions' cache when nothing they are made of changed); `quick-checks` runs the fast, image-free checks (the
-# DEX translator on R8 and D8 fixtures, call sites, pacing...) beside it. The `linux` legs load that image and run, side by
+# DEX translator on R8 and D8 fixtures, call sites, pacing...) after it. The `linux` legs load that image and run, side by
 # side, the test app headless in it (scripts/ci-smoke.sh, split by SMOKE_PARTS) and its androidTest suite with
 # --instrument (scripts/ci-tests.sh; JUnit XML in the artifacts); `affected` checks test-impact selection and balanced
 # shards (scripts/affected-check.py) when a change can reach them. `linux-smoke`, the required check, passes when all of
@@ -35,7 +35,7 @@ concurrency:
 
 # A pull request's own scripts run here: the token reads and no more.
 permissions:
-  actions: read  # scripts/ci-fetch-artifact.py and ci-wait-artifact.sh
+  actions: read  # scripts/ci-fetch-artifact.py
   contents: read
 
 jobs:
@@ -159,36 +159,24 @@ jobs:
           retention-days: 1
 
   # Fast, image-free checks (DEX translator, call sites, H2/tap, crawler unit checks, stub census...) in parallel across 4
-  # cores. Beside `build`, with a runtime of its own; only the test app comes from there.
+  # cores. After `build`, for its test app: a job beside it that waited for the APKs would hold a runner while `build` is
+  # queued for one, and time out on a busy day.
   quick-checks:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # the diff
-      - id: diff
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: scripts/ci-changes.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$BASE" "$HEAD_SHA"
-      - name: Build the runtime
-        if: steps.diff.outputs.code != 'false'
-        uses: ./.github/actions/linux-build
-        with:
-          test-app: 'false'
-      - name: Wait for the test app
-        if: steps.diff.outputs.code != 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-wait-artifact.sh testapp build
       - uses: actions/download-artifact@v4
-        if: steps.diff.outputs.code != 'false'
         with:
           name: testapp
           path: testapks/composeapp
+      - name: Build the runtime
+        uses: ./.github/actions/linux-build
+        with:
+          test-app: 'false'
       - name: Quick checks
-        if: steps.diff.outputs.code != 'false'
         run: python3 scripts/run-quick-checks.py -j 4
 
   # The image checks, in legs that each share a runner's cores among checks that do not compare times. What a leg runs is
@@ -287,8 +275,9 @@ jobs:
           AFFECTED_WANTED: ${{ needs.build.outputs.affected }}
         run: |
           echo "changes and privacy: $CHANGES, code change: ${CODE:-unknown}, build: $BUILD, quick-checks: $QUICK, legs: $LEGS, affected: $AFFECTED"
-          for r in "$CHANGES" "$BUILD" "$QUICK"; do [ "$r" = success ] || exit 1; done
+          for r in "$CHANGES" "$BUILD"; do [ "$r" = success ] || exit 1; done
           if [ "$CODE" != false ]; then
+            [ "$QUICK" = success ] || exit 1
             [ "$LEGS" = success ] || exit 1
             [ "$AFFECTED" = success ] || [ "$AFFECTED_WANTED" = false ] || exit 1
           fi

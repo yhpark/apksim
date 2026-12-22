@@ -312,9 +312,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   token and redirects blob reads, made-up runs and a made-up tarball, and `INERT` against release.yml's `paths-ignore`
   on every file in the repository; no network, under a second) `ci-leg.sh`, `ci-tests.sh`, `ci-lanes.sh`,
   `ci-changes.sh`, `ci-builder.sh`, `ci-class-apks.sh`, `ci-load-image.sh`, `ci-fetch-artifact.py` and `ci-visual-diff.sh` (what `ci.yml`'s jobs
-  run, "How long a pull request waits"; `ci-changes.sh --files < LIST` says what a list of files starts)
-  and `ci-wait-artifact.sh` (a job waits for another's
-  artifact in the same run) (see "Releases" and "Releases from candidates"),
+  run, "How long a pull request waits"; `ci-changes.sh --files < LIST` says what a list of files starts;
+  see "Releases" and "Releases from candidates"),
   `gen-device-skins.java` (every built-in skin, see `Fold`), `fold-frames.m` (the fold animation rendered
   from a skin's frames, no app: see `Fold`),
   `visual-conformance.py` (local API 36 and apksim paired pixels, motion, accessibility and object lifetimes,
@@ -587,8 +586,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (`scripts/ci-changes.sh`) says what a change can affect and runs the personal-information check. `build` does not wait
   for it (it works out its own answer): the runtime, the test app with its minified and target-28 builds, and the Linux
   image with the GHCR BuildKit cache `ghcr.io/aglose/apksim-candidate:buildcache-amd64`. `quick-checks`
-  (`scripts/run-quick-checks.py -j 4`) runs beside it: add an image-free check to `CHECKS` there, not as a step in
-  `ci.yml`. Then the `linux` legs, `app`, `serve`, `replay`, `crawl`, `suites` and `options`: what each runs is in
+  (`scripts/run-quick-checks.py -j 4`) runs after it: add an image-free check to `CHECKS` there, not as a step in
+  `ci.yml`. Beside that the `linux` legs, `app`, `serve`, `replay`, `crawl`, `suites` and `options`: what each runs is in
   `scripts/ci-leg.sh`, which runs one on any machine with Docker (`scripts/ci-leg.sh replay`). `affected` runs beside
   them when a change can reach it (all runs on `main`). `linux-smoke`, the required check, passes when `changes`,
   `build`, `quick-checks` and `linux` did and `affected` did or was skipped.
@@ -596,11 +595,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     `scripts/ci-tests.sh`'s, the androidTest suite with `--instrument`, are `observer`, `suites` and `options`. Both run
     lanes side by side with `run_lanes` (`scripts/ci-lanes.sh`), each writing `lane-*.log` and ending with a `lanes:` line
     of seconds. `ci-leg.sh --check` (a quick check) fails for a part no leg runs and for a leg `ci.yml` does not name.
-  - Lanes need host ports of their own: 7400-7409 and 7420-7435 in `app` and `timing`, 7470/7480/7490 in `device`,
-    7491-7498 in `replay` and `crawl`, 7510 in `evidence`, 7402-7406 in `serve`. `drive.py` takes `APKSIM_DRIVE_TRIES`,
+  - Lanes need host ports of their own: 7400-7410 and 7420-7435 in `app` and `timing`, 7470/7480/7490 in `device`,
+    7491-7498 and 7510 in `replay`, 7402-7406 in `serve`. `drive.py` takes `APKSIM_DRIVE_TRIES`,
     so a probe of a free port skips the 20 s of retries.
   - What compares times, counts pictures or compares recorded pictures must not share its cores: `timing` and `observer`
-    run alone, `evidence` once one replay lane is left, `serve`'s sound and drag-window checks with nothing but each other. A recording replayed on a full machine draws a
+    run alone, `evidence` once one replay lane is left, `serve`'s drag-window and sound checks one after the other before its lanes. A recording replayed on a full machine draws a
     different frame at its marks ("diverged at point 4"), a decoder draws fewer than it must, and tests that follow the
     real clock miss their deadlines: each happened while the legs were packed.
   `test-cpu-gate` (with the `build` job's image and the anchor's from GHCR, after `linux-smoke`; on pull requests only for
@@ -703,6 +702,10 @@ What was changed, and what keeps it short:
   jobs start after it on a pull request; `affected`, `test-cpu-gate` and the arm64 jobs run only for changes that can reach them. A job
   after `linux-smoke` needs `!cancelled()` in its `if:`: without a status function GitHub skips a job when any job it
   needs, directly or not, was skipped, as `affected` often is.
+- **No job waits for another inside a runner.** `quick-checks` once started beside `build`, and the release's image and Mac
+  jobs beside `apks`, to compile the runtime meanwhile, then waited for the other's APKs. With runners to spare that saved
+  a minute. On a busy day the other job was still queued: 47 `build-arm64` jobs of one day spent 368 minutes of runners
+  waiting, and some reached their 30-minute limit. Such a job `needs:` the other.
 - **`startup-gate` stops when it knows.** A commit well within its budget is accepted before the 20 rounds are over
   (docs/startup-gate.md); one near or over it is measured as long as before.
 - **The same suite, or walk, is not run for each question.** The run with two tests that end their process is also the

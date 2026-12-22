@@ -5,7 +5,8 @@
 #   pushes it as ghcr.io/aglose/apksim-candidate:ARCH (a package of their own: the image's page on GitHub offers its
 #   newest push to pull, which must be a release), and `package` builds the Mac tarball and checks it starts as an
 #   installed copy would: from a read-only folder, training its startup cache, then launching the test app headless.
-#   The image and Mac jobs build the runtime while `apks` builds the test app (scripts/ci-wait-artifact.sh): ~5 min.
+#   The image and Mac jobs start after `apks`: a job that waits for another's artifact holds a runner while that other
+#   one is still queued for one.
 # - A pushed tag vX.Y.Z promotes main's candidate for its commit (`promote`, scripts/promote-release.py): the same
 #   tarball, test app and images with the version written in, then notarization, the draft release and the image tags
 #   once the candidate is ready. A release tag is on the docs commit a few minutes after the last code merge, so the candidate is that
@@ -84,8 +85,8 @@ jobs:
           package=true image=true
           if [ "${{ github.event_name }}" = pull_request ]; then
             files=$(git diff --no-renames --name-only "$BASE...$HEAD_SHA")
-            img='^(\.github/workflows/release\.yml|docker/|scripts/(docker-build\.sh|ci-wait-artifact\.sh|promote-release\.py|throughput\.py)$|\.github/actions/linux-build/)'
-            pkg='^(\.github/workflows/release\.yml|scripts/(package-release|notarize-release|setup|train|jdk|use|ci-wait-artifact)\.sh|apksim|install\.sh|scripts/(ctl|drive|instrument|throughput|affected|accounting|suites|suitetimes|workers|coverage|snapshot|crawl|crawl-select|pr-evidence|device-profile|replay-adb|mcp|sign-macos|sign-macos-check|promote-release)\.py)$|^packaging/'
+            img='^(\.github/workflows/release\.yml|docker/|scripts/(docker-build\.sh|promote-release\.py|throughput\.py)$|\.github/actions/linux-build/)'
+            pkg='^(\.github/workflows/release\.yml|scripts/(package-release|notarize-release|setup|train|jdk|use)\.sh|apksim|install\.sh|scripts/(ctl|drive|instrument|throughput|affected|accounting|suites|suitetimes|workers|coverage|snapshot|crawl|crawl-select|pr-evidence|device-profile|replay-adb|mcp|sign-macos|sign-macos-check|promote-release)\.py)$|^packaging/'
             compat='^scripts/(compat-stubs\.tsv|(compat|compat-check|so-imports|subsystem-audit)\.py)$'
             printf '%s\n' "$files" | grep -qE "$img|$compat" || image=false
             printf '%s\n' "$files" | grep -qE "$pkg|$compat" || package=false
@@ -240,12 +241,11 @@ jobs:
           fi
 
   package:
-    needs: [changes, promote]
-    if: ${{ !cancelled() && github.event_name != 'release' && needs.changes.outputs.package != 'false' && needs.promote.result != 'failure' && needs.promote.outputs.promoted != 'true' }}
+    needs: [changes, promote, apks]
+    if: ${{ !cancelled() && needs.apks.result == 'success' && needs.changes.outputs.package != 'false' }}
     runs-on: macos-15  # Apple Silicon
     timeout-minutes: 60
     permissions:
-      actions: read  # scripts/ci-wait-artifact.sh
       contents: read
     steps:
       - uses: actions/checkout@v4
@@ -276,10 +276,6 @@ jobs:
         env:
           ANDROID_HOME: ${{ runner.temp }}/no-sdk
         run: scripts/setup.sh --no-train
-      - name: Wait for the test app
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-wait-artifact.sh testapp apks
       - uses: actions/download-artifact@v4
         with:
           name: testapp
@@ -392,12 +388,11 @@ jobs:
   # a tag each push moves, in a package of its own so that the released image's has releases only) and its digest goes
   # into the candidate-ARCH artifact, which is what a tag promotes; elsewhere it goes to the legs as an artifact.
   image:
-    needs: [changes, promote]
-    if: ${{ !cancelled() && github.event_name != 'release' && needs.changes.outputs.image != 'false' && needs.promote.result != 'failure' && needs.promote.outputs.promoted != 'true' }}
+    needs: [changes, promote, apks]
+    if: ${{ !cancelled() && needs.apks.result == 'success' && needs.changes.outputs.image != 'false' }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
-      actions: read     # scripts/ci-wait-artifact.sh
       contents: read
       packages: write   # main's candidates
     strategy:
@@ -416,10 +411,6 @@ jobs:
         uses: ./.github/actions/linux-build
         with:
           test-app: 'false'
-      - name: Wait for the test app
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-wait-artifact.sh testapp apks
       - uses: actions/download-artifact@v4
         with:
           name: testapp
