@@ -611,7 +611,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   hide another shard's absence. `coverage-diff.py` merges even after a failed run, marks it partial and writes the job
   summary and `coverage-diff` artifact. A depth-two checkout includes the base parent of the merge commit the APK came
   from. Checked on a three-shard Mac run and the diff of PR 831 against JaCoCo XML (docs/coverage.md).
-  `build-arm64`, `linux-arm64` (`app`, `serve-tests`, `device-replay`, `crawl`) and `linux-smoke-arm64` (the arm64 image built on an arm64 runner with `buildcache-arm64`, then checked in four parallel legs; on pull requests after `linux-smoke` and only when natives, the image, the Gradle build or a native fixture change, always on `main`; not required), and
+  `build-arm64`, `linux-arm64` (`app`, `serve-tests`, `device-replay`, `crawl`) and `linux-smoke-arm64` (the arm64 image built on an arm64 runner with `buildcache-arm64`, then checked in four parallel legs; on pull requests after `linux-smoke` and only when natives, the image, the Gradle build, a native fixture or the scripts these jobs run change, always on `main`; not required, but `release-checks` is, and it runs every part on the arm64 image when `docker/` or the image's build changes), and
   `startup-gate` on an Apple Silicon runner (`macos-15`, or a self-hosted Mac while the `STARTUP_GATE_RUNNER` repository variable is set; caches `work/jdk-24` and the runtime's libraries (`work/lib`, `work/runtime/lib`) on GitHub-hosted runners only, trains the anchor while this commit builds, packages with `APKSIM_PACKAGE_DIR_ONLY=1` to skip tar/untar, snapshots fresh APFS clones of the newly trained homes for `footprint-gate` when both gates name the same anchor release; the Mac's job-started hook, `scripts/runner-job-started.sh`, refuses every other job and forks' pull requests: docs/startup-gate.md). A `changes` job runs the personal-information check and skips the build, test and Mac jobs for a pull request or push to `main` that
   touches only Markdown, `.txt`, `docs/`, `.claude/`, LICENSE or NOTICE, and `startup-gate` for one that touches
   nothing a packaged Mac launch is built from (only the test app, `docker/`, `native/linux/`, CI's check scripts or
@@ -696,7 +696,9 @@ What was changed, and what keeps it short:
   lines of a run first. Most checks wait more than they work: the app leg, one session of five minutes for the most part,
   kept 1.1 of its 4 cores busy, and is now seven sessions beside each other.
 - **Nothing advisory before `linux-smoke`.** `test-cpu-gate`, `visual-diff`, `changed-lines`, `mac-native` and the arm64
-  jobs start after it on a pull request. `affected`, and the arm64 jobs, only for changes that can reach them.
+  jobs start after it on a pull request; `affected` and the arm64 jobs run only for changes that can reach them. A job
+  after `linux-smoke` needs `!cancelled()` in its `if:`: without a status function GitHub skips a job when any job it
+  needs, directly or not, was skipped, as `affected` often is.
 - **`startup-gate` stops when it knows.** A commit well within its budget is accepted before the 20 rounds are over
   (docs/startup-gate.md); one near or over it is measured as long as before.
 - **The same suite is not run for each question.** The run with two tests that end their process is also the sharded run

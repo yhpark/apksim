@@ -302,7 +302,8 @@ jobs:
   # required smoke runs independent of coverage probes and report generation.
   changed-lines:
     needs: [changes, build, linux-smoke]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.app != 'false' && needs.build.outputs.code != 'false'
+    # (!cancelled(): without a status function a job is skipped when one its needs need was, here `affected`)
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.linux-smoke.result == 'success' && needs.build.result == 'success' && needs.changes.outputs.app != 'false' && needs.build.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 15

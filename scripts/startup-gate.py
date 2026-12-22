@@ -17,7 +17,9 @@ three), and a median still over its limit at the end without a second significan
 inconclusive. A batch need not run all its rounds to pass a metric: with `accept` in the config, a metric is accepted
 as soon as its launches so far show, by the same test, that the head is within its limit (p < `accept.p`, from round
 `accept.from` on), and a kind of launch whose metrics are all decided is not measured any more. Only passing is early:
-failing takes two whole batches, so a regression is caught as often as with every round run (docs/startup-gate.md).
+failing takes two whole batches, so a regression is caught about as often as with every round run
+(docs/startup-gate.md). Once any launch has failed, nothing is accepted early: a failed launch has no time to compare,
+and one that fails now and then must meet every round.
 With `--config scripts/footprint-gate.json` (metrics of mode `memory`, budgets `max_larger` and `slack_mb`) the same
 rounds measure memory instead: warm launches held still past the instance's idle trim, then `footprint` of the
 instance and of the standby that took the launch (docs/startup-gate.md, "Memory").
@@ -295,17 +297,18 @@ def within_budget(m, base, head, p):
             and mann_whitney_greater(head, limits) < p)
 
 
-def rounds_until_decided(metrics, open_metrics, runs, accept, measure_round, samples, alpha):
+def rounds_until_decided(metrics, open_metrics, runs, accept, measure_round, samples, alpha, failures=()):
     """One batch: up to `runs` rounds of the kinds of launch (modes) that `open_metrics` still need, each metric's row
     judged when it is accepted (`within_budget`) or at the batch's end. measure_round(i, modes) adds one round's
-    launches to `samples`. A metric that is not gated ends with the last gated one of its mode."""
+    launches to `samples`. A metric that is not gated ends with the last gated one of its mode. Nothing is accepted
+    early once `failures` (launches that failed, which leave no sample) has an entry."""
     rows, undecided = {}, list(open_metrics)
     row = lambda n: judge({n: metrics[n]}, samples, alpha)[0]
     for i in range(1, runs + 1):
         gated = [n for n in undecided if metrics[n].get("gate", True)]
         modes = sorted({metrics[n]["mode"] for n in gated or undecided})
         measure_round(i, modes)
-        if accept and accept["from"] <= i < runs:
+        if accept and not failures and accept["from"] <= i < runs:
             for n in gated:
                 m = metrics[n]
                 if within_budget(m, samples["base"][m["mode"]].get(m["mark"], []),
@@ -367,11 +370,15 @@ def self_test():
     # Early acceptance: a head well within its budget ends its batch early, one kind of launch before the other; a head
     # clearly over budget is not accepted, so it gets every round of two batches, as without `accept`.
     both = {"warm": metrics["warm"], "cold": {"mode": "cold", "mark": "first-frame", "max_slower": 0.10, "slack_ms": 40}}
-    for name, warm_ms, cold_ms, want in (
-            ("clearly within budget: both kinds end at the first look", 190, 700, ({"warm": 5, "cold": 5}, ["ok", "faster"])),
-            ("cold ends early, a slow warm gets every round", 280, 700, ({"warm": 20, "cold": 5}, ["over budget", "faster"])),
-            ("right at the limit: every round", 235, 1140, ({"warm": 20, "cold": 20}, None))):
-        samples = {side: {"warm": {}, "cold": {}} for side in ("base", "head")}
+    for name, warm_ms, cold_ms, fails_at, want in (
+            ("clearly within budget: both kinds end at the first look", 190, 700, 0,
+             ({"warm": 5, "cold": 5}, ["ok", "faster"])),
+            ("cold ends early, a slow warm gets every round", 280, 700, 0,
+             ({"warm": 20, "cold": 5}, ["over budget", "faster"])),
+            ("right at the limit: every round", 235, 1140, 0, ({"warm": 20, "cold": 20}, None)),
+            ("a launch that failed: every round (one warm launch without a time)", 190, 700, 3,
+             ({"warm": 19, "cold": 20}, ["ok", "faster"]))):
+        failed, samples = [], {side: {"warm": {}, "cold": {}} for side in ("base", "head")}
         speed = {"base": {"warm": 200, "cold": 1000}, "head": {"warm": warm_ms, "cold": cold_ms}}
         # A spread wide enough that the launches of the two sides overlap at the limit.
         jitter = (-12, 9, -6, 12, 0, 6, -9, 3)
@@ -379,9 +386,12 @@ def self_test():
         def one_round(i, modes):
             for k, side in enumerate(samples):
                 for mode in modes:
+                    if (i, side, mode) == (fails_at, "head", "warm"):
+                        failed.append("head warm")
+                        continue
                     samples[side][mode].setdefault("first-frame", []).append(speed[side][mode] + jitter[(i + 3 * k) % 8])
 
-        got = rounds_until_decided(both, list(both), 20, {"from": 5, "p": 0.05}, one_round, samples, 0.05)
+        got = rounds_until_decided(both, list(both), 20, {"from": 5, "p": 0.05}, one_round, samples, 0.05, failed)
         rounds = {mode: len(samples["head"][mode]["first-frame"]) for mode in ("warm", "cold")}
         fine = rounds == want[0] and (want[1] is None or [got["warm"]["verdict"], got["cold"]["verdict"]] == want[1])
         print(f"{'ok  ' if fine else 'FAIL'} {name}: {rounds}, {got['warm']['verdict']}, {got['cold']['verdict']}")
@@ -498,7 +508,7 @@ def main():
     pending = list(metrics)
     while True:
         batches.append({side: {m: {} for m in modes} for side in sides})
-        rows = rounds_until_decided(metrics, pending, runs, accept, one_round, batches[-1], alpha)
+        rows = rounds_until_decided(metrics, pending, runs, accept, one_round, batches[-1], alpha, failures)
         missing = [n for n, r in rows.items() if r["verdict"] == "missing" and metrics[n].get("gate", True)]
         if missing:
             print(f"startup-gate: no samples for gated metric(s) {', '.join(missing)}: no launch printed their mark "

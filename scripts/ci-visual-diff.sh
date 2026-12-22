@@ -16,12 +16,11 @@ APK=testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk
 MODE="$1" IMAGE="$2" DIR="$3" MAIN_IMAGE="${4:-}"
 record() {  # record IMAGE: DIR/app.apk's screens as DIR/spec.json says; 1 is a capture that failed, reported later as missing
   local rc=0
-  rm -rf "$DIR/goldens" "$DIR/record" && mkdir -p "$DIR/goldens"
+  rm -rf "$DIR/goldens" && mkdir -p "$DIR/goldens"
   docker run --rm -v "$PWD/$DIR:/work" --entrypoint snapshot.py "$1" spec.json --apk app.apk --goldens goldens --update \
-    --out record > "$DIR/record.log" 2>&1 || rc=$?
+    --out /tmp/record > "$DIR/record.log" 2>&1 || rc=$?  # (in the container: files it writes here are root's)
   [[ "$rc" -le 1 ]] || { cat "$DIR/record.log"; return 1; }
   tail -3 "$DIR/record.log"
-  rm -rf "$DIR/record"
 }
 case "$MODE" in
   record)

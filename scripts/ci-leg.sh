@@ -33,14 +33,20 @@ leg() {
 }
 
 if [[ "${1:-}" == --check ]]; then
-  covered="$(declare -f leg replay evidence suites device | grep -oE '\b(smoke|tests) [a-z ]+' | tr ' ' '\n' | sort -u)" missing=0
+  # What the legs reach, by running each with `smoke` and `tests` saying what they were asked for.
+  legs="$(declare -f leg | sed -nE 's/^ +([a-z]+)\)$/\1/p' | sort)" missing=0
+  covered="$(
+    smoke() { printf '%s\n' "$@"; }
+    tests() { printf '%s\n' "$@"; }
+    after_lanes() { :; }
+    run_lanes() { local lane; for lane in "$@"; do ${lane#*::}; done; }
+    for l in $legs; do leg "$l"; done | sort -u)"
   parts="$(sed -nE 's/^if part ([a-z]+)( \|\| part ([a-z]+))?; then$/\1 \3/p' scripts/ci-smoke.sh)
     $(sed -nE 's/^    ([a-z|]+)\) "\$part".*/\1/p' scripts/ci-tests.sh | tr '|' ' ')"
   for p in $parts; do
     grep -qx "$p" <<<"$covered" || { echo "ci-leg.sh: no leg runs the part '$p' of ci-smoke.sh or ci-tests.sh" >&2; missing=1; }
   done
   matrix="$(sed -nE '/^  linux:$/,/^    steps:$/s/^ +leg: \[(.*)\]$/\1/p' .github/workflows/ci.yml | tr -d ' ' | tr ',' '\n' | sort)"
-  legs="$(declare -f leg | sed -nE 's/^ +([a-z]+)\)$/\1/p' | sort)"
   [[ -n "$legs" && "$matrix" == "$legs" ]] \
     || { echo "ci-leg.sh: ci.yml runs the legs" $matrix "but there are" $legs >&2; missing=1; }
   # shellcheck disable=SC2086  # words

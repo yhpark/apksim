@@ -498,9 +498,10 @@ jobs:
       fail-fast: false  # every leg's failures from one run
       matrix:
         arch: [amd64, arm64]
-        # On a pull request only what ci.yml does not run: the suite through the image's own instrument.py. Its legs run
-        # every smoke part on the amd64 image, and its arm64 ones when a change can differ there (docker/ and the like).
-        leg: ${{ fromJSON(github.event_name == 'pull_request' && '["tests-0","tests-1"]' || '["app","serve","device-replay","crawl","tests-0","tests-1"]') }}
+        leg: [app, serve, device-replay, crawl, tests-0, tests-1]
+        # On a pull request not the smoke parts on the amd64 image: ci.yml's `linux` legs, required too, run them on the
+        # image the same Dockerfile makes there. Its arm64 legs are not required, so arm64's stay here.
+        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"amd64","leg":"app"},{"arch":"amd64","leg":"serve"},{"arch":"amd64","leg":"device-replay"},{"arch":"amd64","leg":"crawl"}]' || '[]') }}
     env:
       IMAGE: ghcr.io/${{ github.repository }}
       PROMOTED: ${{ needs.promote.outputs.promoted == 'true' }}

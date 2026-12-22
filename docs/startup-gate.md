@@ -59,8 +59,9 @@ see the same machine, so the gate judges only how they compare:
   accepted when its launches so far are within the budget with p < `accept.p` (the same test, the other way round: this
   commit's launches against the anchor's raised to the budget). A kind of launch whose metrics are all accepted is not
   measured any more. A commit clearly over its budget is not accepted this way and gets every round of two batches.
-  Resampling the launches of 67 earlier jobs, the share of runs that fail stayed the same within the noise at each
-  slowdown tried (0 to +30%), and a run without one needed about half the rounds (10 of 20 warm, 4 of 8 for memory).
+  Nor is anything once a launch has failed, which leaves no time to compare: one that fails now and then meets every
+  round. Resampling the launches of 67 earlier jobs, the share of runs that fail stayed within 4 points of what it was
+  at each slowdown tried (0 to +30%), and a run without one needed about half the rounds (10 of 20 warm, 4 of 8 for memory).
 - A gated metric no launch printed (a mark that needs `-Dapksim.timing=verbose`, a typo) ends the run with exit 2
   rather than passing unchecked.
 - A standby that dies while booting is started again and reported; it is a crash to look into, not a startup time.

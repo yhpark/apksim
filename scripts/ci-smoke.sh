@@ -549,15 +549,6 @@ echo "Sensors: $count; at rest$rest; light$light0 -> $light1; proximity$prox; ro
 [[ "$count" == 'text="sensors: 18"' && "$rest" == ': 0.00 9.81 0.00, n='* && "$light0" == ': 75.00, n=1' && "$light1" == ': 300.00, n=2' \
    && "$prox" == ': 0.00, n=2' && "$turned" == ': 9.81 0.00 0.00, n='* && "$flat" == ': 0.00 0.00 9.81, n='* ]] \
   || { echo "the sensors did not deliver, follow the rotation or follow the sensor command" >&2; exit 1; }
-# The rate is the one asked for (UI, 15 Hz, on the main looper; GAME, 50 Hz, on a HandlerThread while the screen is still),
-# not a few events a second (a background looper's tick only runs when Host's idle sleep lets the clock reach it).
-acc_n() { sensor_line 'Goldfish 3-axis Accelerometer' | grep -oE 'n=[0-9]+' | cut -d= -f2; }
-n0="$(acc_n)"; drive 'wait 2000' >/dev/null; n1="$(acc_n)"
-drive back 'open apksim://sensors?rate=game&thread=bg' 'wait 1500' >/dev/null
-b0="$(acc_n)"; drive 'wait 2000' >/dev/null; b1="$(acc_n)"
-echo "Sensor rates: UI $((n1 - n0)) in 2 s (15 Hz: 30), GAME on a HandlerThread $((b1 - b0)) in 2 s (50 Hz: 100)"
-(( n1 - n0 >= 24 && n1 - n0 <= 36 && b1 - b0 >= 85 && b1 - b0 <= 115 )) \
-  || { echo "the sensors did not run at the rate asked" >&2; exit 1; }
 # A screen that registers listeners but does not redraw settles (the sensors' ticks are not work that changes the screen).
 drive 'back' 'open apksim://sensors?redraw=0' 'wait 1500' 'settle 5000 300' | tail -1 | grep -q 'settled in' \
   || { echo "a screen with sensor listeners never settled" >&2; exit 1; }
@@ -619,16 +610,13 @@ drive 'home' 'wait 500' 'settle 5000 300' | tail -1 | grep -q 'settled in .*app 
   || { echo "settle did not answer while the app was in the background" >&2; exit 1; }
 drive 'resume' 'wait 500' >/dev/null
 # View animations play as on a device (issue 475): an animated fragment replace settles in about its 300 ms, not in the
-# ~3-7 s Robolectric's 1 ms-per-frame AnimationRunner kept it busy, and an AlphaAnimation still ends after its 300 ms.
+# ~3-7 s Robolectric's 1 ms-per-frame AnimationRunner kept it busy (how long an AlphaAnimation runs is in `timing`).
 drive 'open apksim://view-animations' 'wait 1500' >/dev/null
 out=$(drive 'tap-text Replace' 'settle 15000 150' 'nodes')
 ms=$(grep -o 'settled in [0-9]*' <<<"$out" | head -1 | grep -o '[0-9]*$')
 echo "Fragment replace with animations settled in ${ms:-?} ms"
 [[ -n "$ms" ]] && (( ms < 2000 )) && grep -q 'fragment: 2' <<<"$out" \
   || { echo "an animated fragment replace did not settle in time: $out" >&2; exit 1; }
-out=$(drive 'tap-text Fade' 'settle 15000 150' 'nodes')
-grep -q 'fade: ended after [3-6][0-9][0-9] ms' <<<"$out" \
-  || { echo "an AlphaAnimation of 300 ms did not end after about 300 ms: $out" >&2; exit 1; }
 # The framework MediaPlayer over an asset's descriptor, as an app plays a sound effect (issue 488): a source nobody
 # registered plays silently for its file's own duration (MediaProbe) rather than ending the app.
 out=$(drive 'open apksim://mediaplayer?src=mp3.mp3' 'wait 3000' 'nodes')
@@ -942,6 +930,23 @@ python3 "$ROOT/scripts/swipe-check.py" "$PORT"
 python3 "$ROOT/scripts/drag-check.py" "$PORT"
 # Still frames (docs/serve.md "Stream"): a settled screen once more as a PNG equal to `shot`, outside the H.264 chain.
 python3 "$ROOT/scripts/still-frame-check.py" "$PORT" --shots /work "$OUT"
+# Sensors run at the rate asked for (UI, 15 Hz, on the main looper; GAME, 50 Hz, on a HandlerThread while the screen is
+# still), not a few events a second (a background looper's tick only runs when Host's idle sleep lets the clock reach it).
+acc_n() {
+  drive nodes | grep -oE 'text="Goldfish 3-axis Accelerometer \(type [0-9]+[^"]*"' | grep -oE 'n=[0-9]+' | head -1 | cut -d= -f2
+}
+drive 'open apksim://sensors' 'wait 2500' >/dev/null
+n0="$(acc_n)"; drive 'wait 2000' >/dev/null; n1="$(acc_n)"
+drive back 'open apksim://sensors?rate=game&thread=bg' 'wait 1500' >/dev/null
+b0="$(acc_n)"; drive 'wait 2000' >/dev/null; b1="$(acc_n)"
+echo "Sensor rates: UI $((n1 - n0)) in 2 s (15 Hz: 30), GAME on a HandlerThread $((b1 - b0)) in 2 s (50 Hz: 100)"
+(( n1 - n0 >= 24 && n1 - n0 <= 36 && b1 - b0 >= 85 && b1 - b0 <= 115 )) \
+  || { echo "the sensors did not run at the rate asked" >&2; exit 1; }
+# An AlphaAnimation of 300 ms ends after its 300 ms (issue 475; the rest of it is in the settle session).
+out=$(drive back 'open apksim://view-animations' 'wait 1500' 'tap-text Fade' 'settle 15000 150' 'nodes')
+grep -q 'fade: ended after [3-6][0-9][0-9] ms' <<<"$out" \
+  || { echo "an AlphaAnimation of 300 ms did not end after about 300 ms: $out" >&2; exit 1; }
+drive back 'wait 500' >/dev/null
 session_gaps
 # An app's own default uncaught-exception handler gets a coroutine's crash and decides: this one keeps the app running
 # (issue 104, the test app's apksim://crash?kind=handled). Last: the handler stays the app's for the rest of the run.
