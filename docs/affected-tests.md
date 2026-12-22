@@ -248,9 +248,10 @@ manifest declares, which Robolectric creates for every test) selects every test 
 
 `scripts/affected-check.py` (CI: the `affected` job, with `--image apksim:ci`; on pull requests only for
 changes to the selection, the runner, or the test app's build and the files it breaks: `scripts/ci-changes.sh`) on the test app
-(`testapks/composeapp`, 42 tests). It records the suite, then breaks one file at a time with a change that compiles,
-rebuilds both APKs with Gradle, runs the whole suite on the broken build and then only what `--affected-by` selects
-for that file:
+(`testapks/composeapp`). It records the suite, breaks the files below with changes that compile, builds both APKs once with
+Gradle, runs the whole suite on the broken build and then, for each file, only what `--affected-by` selects for it alone.
+Which file a failure is due to is known from its test's class, so a test missed for one file is not hidden by another
+file's selection. Measured when each file had a build of its own and the suite 42 tests:
 
 | Broken file | Tests the break fails | Selected | All failures among them |
 |---|---|---|---|

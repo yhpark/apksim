@@ -5,10 +5,10 @@
 # observer  a suite with bundles, movies and the recorder against one without: alone, as it compares times
 # suites    the whole suite in one process, and in 3 shards with two tests that end theirs (-e crashOnPurpose), which must
 #           agree; and the test workers (--workers)
-# options   what follows real time (the suite with --realtime-clock, UiAutomator's engine, a test that hangs, killed), which
-#           fails on a machine with no core to spare; then focused runs with an option each (listeners, granted
-#           permissions, target 28, Health Connect, cameras, device identity, folds...), the pre-warmed pool, exit-check,
-#           the flake hunter and failure bundles
+# options   the suite with --realtime-clock, which fails on a machine with no core to spare, beside runs of one process at a
+#           time (UiAutomator's engine, a test that hangs, killed, listeners, granted permissions, target 28, failure
+#           bundles); then focused runs with an option each (Health Connect, cameras, device identity, folds...), the
+#           pre-warmed pool, exit-check and the flake hunter
 # From anywhere, with the `testapp` artifact's APKs in place. JUnit XML, lane logs and bundles go to tests/ in the repository.
 # IMAGE may hold the test app's classes translated ahead (scripts/ci-load-image.sh); SHIPPED_IMAGE (default IMAGE) is then
 # the image as released, which the whole suite in one process runs on.
@@ -278,9 +278,12 @@ options() {
   cp $APKS/build-t28/outputs/apk/debug/app-t28-debug.apk tests28/app.apk
   cp $APKS/build-t28/outputs/apk/androidTest/debug/app-t28-debug-androidTest.apk tests28/test.apk
   cp $APKS/src/androidTest/network/greeting.har tests/greeting.har
-  run_lanes "realtime::realtime_suite" "hang::realtime_hang" "uiautomator::modes_uiautomator"
-  run_lanes "runner::modes_runner" "device::modes_device" "pool::tools_pool" "flake-hunter::tools_flake_hunter" "bundles::tools_bundles"
+  # The suite on real time mostly waits, and needs a core to spare: beside it two lanes of one process at a time.
+  run_lanes "realtime::realtime_suite" "hang-runner::options_hang_then_runner" "uiautomator-bundles::options_uiautomator_then_bundles"
+  run_lanes "device::modes_device" "pool::tools_pool" "flake-hunter::tools_flake_hunter"
 }
+options_hang_then_runner() { realtime_hang; modes_runner; }
+options_uiautomator_then_bundles() { modes_uiautomator; tools_bundles; }
 
 for part in "$@"; do
   case "$part" in

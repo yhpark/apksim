@@ -35,6 +35,7 @@ concurrency:
 
 # A pull request's own scripts run here: the token reads and no more.
 permissions:
+  actions: read  # scripts/ci-fetch-artifact.py and ci-wait-artifact.sh
   contents: read
 
 jobs:
@@ -50,6 +51,7 @@ jobs:
       startup: ${{ steps.diff.outputs.startup }}
       arm64: ${{ steps.diff.outputs.arm64 }}
       loader: ${{ steps.diff.outputs.loader }}
+      cpu: ${{ steps.diff.outputs.cpu }}
       app: ${{ steps.diff.outputs.app }}
     steps:
       - uses: actions/checkout@v4
@@ -161,9 +163,6 @@ jobs:
   quick-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      actions: read  # scripts/ci-wait-artifact.sh
-      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -209,12 +208,10 @@ jobs:
         with:
           name: testapp
           path: testapks/composeapp
-      - uses: actions/download-artifact@v4
-        with:
-          name: image
-          path: ${{ runner.temp }}/image
       - name: Load the image
-        run: scripts/ci-load-image.sh "$RUNNER_TEMP/image"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-load-image.sh --artifact image
       - name: Checks (${{ matrix.leg }})
         env:
           SHIPPED_IMAGE: apksim:shipped
@@ -247,9 +244,9 @@ jobs:
             tests/observer-gate/**
             tests28/junit.xml
 
-  # Test impact (docs/affected-tests.md): record the suite, break a source file and rebuild it, and check that the tests
-  # --affected-by picks include every test the break fails and leave others out; then balanced shards. On a pull request
-  # only when it changes what this exercises (scripts/ci-changes.sh `affected`): it rebuilds the test app four times.
+  # Test impact (docs/affected-tests.md): record the suite, break source files and rebuild it, and check that the tests
+  # --affected-by picks for each include every test its break fails and leave others out; then balanced shards. On a pull
+  # request only when it changes what this exercises (scripts/ci-changes.sh `affected`).
   affected:
     needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.code != 'false' && needs.build.outputs.affected != 'false' }}
@@ -261,12 +258,10 @@ jobs:
         with:
           name: testapp
           path: testapks/composeapp
-      - uses: actions/download-artifact@v4
-        with:
-          name: image
-          path: ${{ runner.temp }}/image
       - name: Load the image
-        run: scripts/ci-load-image.sh "$RUNNER_TEMP/image"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-load-image.sh --artifact image
       - uses: gradle/actions/setup-gradle@v4  # the Gradle cache, for affected-check's rebuilds of the test app
       - name: Affected tests and balanced shards
         env:
@@ -315,15 +310,13 @@ jobs:
         with:
           name: testapp
           path: testapks/composeapp
-      - uses: actions/download-artifact@v4
-        with:
-          name: image
-          path: ${{ runner.temp }}/image
       - name: Collect debug app coverage in three shards
         id: suite
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          scripts/ci-load-image.sh "$RUNNER_TEMP/image"
+          scripts/ci-load-image.sh --artifact image
           mkdir -p tests
           cp testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk tests/app.apk
           cp testapks/composeapp/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tests/test.apk
@@ -355,12 +348,13 @@ jobs:
           path: coverage-diff/
 
   # CPU-seconds of a slice of the test app's suite with this commit's image against the anchor release's, in turns
-  # (docs/test-cpu-gate.md). A job of its own, so `linux-smoke` does not wait for it, and advisory until enough runs show
+  # (docs/test-cpu-gate.md). On a pull request only when it changes what most of that CPU goes to (scripts/ci-changes.sh `cpu`),
+  # on main always. A job of its own, so `linux-smoke` does not wait for it, and advisory until enough runs show
   # its spread here: to have it fail, delete `--advisory` (and name the job in the ruleset's required checks, as
   # startup-gate is).
   test-cpu-gate:
-    needs: [build, linux-smoke]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.code != 'false' && (github.event_name != 'pull_request' || needs.linux-smoke.result == 'success') }}
+    needs: [changes, build, linux-smoke]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.code != 'false' && needs.changes.outputs.cpu != 'false' && (github.event_name != 'pull_request' || needs.linux-smoke.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -369,12 +363,10 @@ jobs:
         with:
           name: testapp
           path: testapks/composeapp
-      - uses: actions/download-artifact@v4
-        with:
-          name: image
-          path: ${{ runner.temp }}/image
       - name: Load the image
-        run: scripts/ci-load-image.sh "$RUNNER_TEMP/image"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-load-image.sh --artifact image
       - name: CPU of a test run against the anchor
         run: |
           ANCHOR="$(python3 -c 'import json; print(json.load(open("scripts/test-cpu-gate.json"))["anchor"])')"
@@ -400,6 +392,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
+      actions: read
       contents: read
       packages: read  # main's image, when a pull request changes the spec
     steps:
@@ -408,12 +401,10 @@ jobs:
         with:
           name: testapp
           path: testapks/composeapp
-      - uses: actions/download-artifact@v4
-        with:
-          name: image
-          path: ${{ runner.temp }}/image
       - name: Load the image
-        run: scripts/ci-load-image.sh "$RUNNER_TEMP/image"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-load-image.sh --artifact image
       - name: Main's pictures
         if: github.event_name == 'pull_request'
         uses: actions/cache/restore@v4
@@ -509,12 +500,10 @@ jobs:
         with:
           name: testapp
           path: testapks/composeapp
-      - uses: actions/download-artifact@v4
-        with:
-          name: image-arm64
-          path: ${{ runner.temp }}/image
       - name: Load the image
-        run: scripts/ci-load-image.sh "$RUNNER_TEMP/image"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-load-image.sh --artifact image-arm64
       - name: Smoke test (${{ matrix.leg }})
         env:
           SMOKE_PARTS: ${{ fromJSON('{"app":"app timing","serve-tests":"serve","device-replay":"device replay","crawl":"crawl evidence"}')[matrix.leg] }}

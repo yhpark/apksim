@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks `apksim replay` (docs/replay.md) against the test app and the network fixture.
 
-Usage: replay-check.py APP.apk [OUT] [--image IMAGE] [--changed APK]
+Usage: replay-check.py APP.apk [OUT] [--image IMAGE] [--changed APK] [--part basic|crash|signin]...
 
 Records a session with `--rec all`: the Trips tab, a checkpoint, the network screen opened with `open` and its OkHttp
 fetch against scripts/network-fixture.py, Back, then the Trips rename ("Italian vacation" -> "Roman vacation"). Then,
@@ -31,6 +31,8 @@ with the fixture server stopped, so every answer must come from the bundle's HAR
 Each replay's report.json `requests` and the summary line on stderr ("N of M recorded requests asked again, K
 unmatched") are checked too.
 
+--part runs only that part, or those (1 to 3 are `basic`, 4 is `crash`, 5 is `signin`): each records for itself, so CI runs
+them side by side, with an OUT and a REPLAYCHECK_PORT (`basic` also takes the next one) of its own each.
 --image IMAGE runs every launch in the Linux image (the fixture inside the recording's container). OUT (default
 work/replay-check) is emptied first. Prints each replay's wall time and its points' pixel counts.
 """
@@ -42,6 +44,11 @@ PORT = int(os.environ.get("REPLAYCHECK_PORT", "7611"))  # the image's control po
 # a few characters into the typing (10 a password dot) are not divergences; a changed line of text is (868 above).
 CARET = ["--threshold", "300"]
 PASSWORD = "correct horse"  # what the fixture's /v1/signin takes; typed into a password field, so left out of recordings
+# The parts --part takes, and their containers.
+PARTS = {"basic": ["rec", "replay-a", "iso-1", "iso-2", "iso-3", "takeover", "quiet", "zero", "past-end", "no-input", "undated",
+                   "replay-b", "replay-c", "replay-d"],
+         "crash": ["crash", "replay-crash"],
+         "signin": ["rec2", "rec3", "signin-a", "signin-b", "signin-c", "signin-d"]}
 problems = []
 a = None
 procs = []
@@ -743,6 +750,76 @@ def signin_checks(fport, stop):
           f"a note names --network-match method,url: {r.get('notes')}")
 
 
+def basic_checks(fport, stop):
+    bundle, _ = record(fport)
+    if a.image:
+        subprocess.run(["docker", "rm", "-f", "replaycheck-rec"], capture_output=True)  # its port, for what follows
+    stop()  # the fixture: from here every answer is the bundle's
+    ra = replay_control(bundle)
+    replay_isolation(bundle)
+    check(any(p["label"].startswith("before back") for p in ra.get("points", [])),
+          "a point on the network screen (its fetch answered from the HAR) was compared")
+    qa = ra.get("requests", {})
+    check(qa.get("unmatched") == 0 and qa.get("recorded", 0) >= 1 and qa.get("asked") == qa.get("recorded")
+          and all(e["matched"] == ["exact"] for e in qa.get("entries", []) if e["asked"]),
+          f"the report lists the recorded requests, each asked again: {qa.get('asked')} of {qa.get('recorded')}, {qa.get('unmatched')} unmatched")
+    cutoff_checks(bundle)
+    replay_exit("replay-b", bundle, [], 0, "replay without --control")
+    line = requests_line("replay-b")
+    check(line is not None and line[0] == line[1] >= 1 and line[2] == 0, f"stderr's summary counts them: {line}")
+    rc = replay_exit("replay-c", bundle, ["--feature", "dev.apksim.testapp.rename_v2"], 3, "replay as a changed build (rename_v2)")
+    pts = rc.get("points", [])
+    first = next((p for p in pts if p["diverged"]), None)
+    check(first is not None and first["label"] == "end" and not any(p["diverged"] for p in pts[:-1]),
+          f"first divergence at the end, after the rename: {first and first['label']}")
+    check(first is not None and "diff.png" in first["files"]
+          and os.path.exists(os.path.join(a.out, "replay-c", first["files"].split()[-1])), "difference map written")
+    if a.changed:
+        replay_exit("replay-d", bundle, ["--apk", wpath(os.path.join(a.out, "changed.apk"))], 3, "replay against --changed (another build)")
+
+
+def crash_checks():
+    print("== a crash bundle replayed")
+    p, port = launch("replaycheck-crash", ["--headless", "--fresh", "--rec", "all", wpath(a.apk)], "crash-rec.log", port=True)
+    d = Drive(port, os.path.join(a.out, "crash-rec.log"))
+    d("settle 20000")
+    for _ in range(40):
+        if d("rec").find("checkpoints: #") >= 0:
+            break
+        time.sleep(0.25)
+    try:
+        d("open apksim://crash?kind=post")
+    except OSError:
+        pass
+    code = finish(p, 60)
+    crash = re.search(r"saved (\S+-crash\.apkrec)", read(os.path.join(a.out, "crash-rec.log")))
+    if check(code == 10 and crash is not None, f"the recording crashed (exit {code}) and saved {crash and crash.group(1)}"):
+        src = crash.group(1)
+        local = src if not a.image else None
+        if a.image:
+            subprocess.run(["docker", "cp", f"replaycheck-crash:{src}", os.path.join(a.out, "crash.apkrec")], check=True)
+        else:
+            shutil.copy(local, os.path.join(a.out, "crash.apkrec"))
+        if a.image:
+            subprocess.run(["docker", "rm", "-f", "replaycheck-crash"], capture_output=True)
+        rd = replay_exit("replay-crash", os.path.join(a.out, "crash.apkrec"), [], 10, "the crash replayed")
+        check(rd.get("result") == "crashed" and any("crashed after open" in n for n in rd.get("notes", [])),
+              f"the report says it crashed after the open command: {rd.get('notes')}")
+
+
+def start_fixture(log):
+    """The fixture server on this machine (in the image each recording runs its own): (process, port)."""
+    p = subprocess.Popen([sys.executable, os.path.join(ROOT, "scripts/network-fixture.py"), os.path.join(a.out, "fixture")],
+                         stdout=open(os.path.join(a.out, log), "w"), stderr=subprocess.STDOUT)
+    for _ in range(100):
+        m = re.search(r"^ready (\d+)", read(os.path.join(a.out, log)), re.M)
+        if m:
+            return p, m.group(1)
+        time.sleep(0.1)
+    p.terminate()
+    raise SystemExit("the fixture server did not start")
+
+
 def main():
     global a
     ap = argparse.ArgumentParser(usage=__doc__)
@@ -750,9 +827,11 @@ def main():
     ap.add_argument("out", nargs="?", default=os.path.join(ROOT, "work/replay-check"))
     ap.add_argument("--image")
     ap.add_argument("--changed")
+    ap.add_argument("--part", action="append", choices=list(PARTS), help="only this part (repeatable)")
     ap.add_argument("--secrets", action="store_true", help="only the checks of kept passwords (not in the image)")
     a = ap.parse_args()
     a.out = os.path.abspath(a.out)
+    a.part = a.part or list(PARTS)
     for f in [a.apk] + ([a.changed] if a.changed else []):
         if os.path.abspath(f).startswith(a.out + os.sep):
             sys.exit(f"replay-check: {f} is inside OUT ({a.out}), which is emptied first; pass another OUT")
@@ -772,91 +851,18 @@ def main():
     try:
         fport = None
         if not a.image:
-            fixture = subprocess.Popen([sys.executable, fixture_py, os.path.join(a.out, "fixture")],
-                                       stdout=open(os.path.join(a.out, "fixture.log"), "w"), stderr=subprocess.STDOUT)
-            for _ in range(100):
-                m = re.search(r"^ready (\d+)", read(os.path.join(a.out, "fixture.log")), re.M)
-                if m:
-                    fport = m.group(1)
-                    break
-                time.sleep(0.1)
-            if not fport:
-                raise SystemExit("the fixture server did not start")
+            fixture, fport = start_fixture("fixture.log")
         if a.secrets:
             secrets_checks(fport, lambda: (fixture.terminate(), fixture.wait()))
             return done()
-        bundle, end = record(fport)
-        if fixture:
-            fixture.terminate()
-            fixture.wait()
-            fixture = None
-        ra = replay_control(bundle)
-        replay_isolation(bundle)
-        check(any(p["label"].startswith("before back") for p in ra.get("points", [])),
-              "a point on the network screen (its fetch answered from the HAR) was compared")
-        qa = ra.get("requests", {})
-        check(qa.get("unmatched") == 0 and qa.get("recorded", 0) >= 1 and qa.get("asked") == qa.get("recorded")
-              and all(e["matched"] == ["exact"] for e in qa.get("entries", []) if e["asked"]),
-              f"the report lists the recorded requests, each asked again: {qa.get('asked')} of {qa.get('recorded')}, {qa.get('unmatched')} unmatched")
-        cutoff_checks(bundle)
-        replay_exit("replay-b", bundle, [], 0, "replay without --control")
-        line = requests_line("replay-b")
-        check(line is not None and line[0] == line[1] >= 1 and line[2] == 0, f"stderr's summary counts them: {line}")
-        rc = replay_exit("replay-c", bundle, ["--feature", "dev.apksim.testapp.rename_v2"], 3, "replay as a changed build (rename_v2)")
-        pts = rc.get("points", [])
-        first = next((p for p in pts if p["diverged"]), None)
-        check(first is not None and first["label"] == "end" and not any(p["diverged"] for p in pts[:-1]),
-              f"first divergence at the end, after the rename: {first and first['label']}")
-        check(first is not None and "diff.png" in first["files"]
-              and os.path.exists(os.path.join(a.out, "replay-c", first["files"].split()[-1])), "difference map written")
-        if a.changed:
-            replay_exit("replay-d", bundle, ["--apk", wpath(os.path.join(a.out, "changed.apk"))], 3, "replay against --changed (another build)")
-        print("== a crash bundle replayed")
-        p, port = launch("replaycheck-crash", ["--headless", "--fresh", "--rec", "all", wpath(a.apk)], "crash-rec.log", port=True)
-        d = Drive(port, os.path.join(a.out, "crash-rec.log"))
-        d("settle 20000")
-        for _ in range(40):
-            if d("rec").find("checkpoints: #") >= 0:
-                break
-            time.sleep(0.25)
-        try:
-            d("open apksim://crash?kind=post")
-        except OSError:
-            pass
-        code = finish(p, 60)
-        crash = re.search(r"saved (\S+-crash\.apkrec)", read(os.path.join(a.out, "crash-rec.log")))
-        if check(code == 10 and crash is not None, f"the recording crashed (exit {code}) and saved {crash and crash.group(1)}"):
-            src = crash.group(1)
-            local = src if not a.image else None
-            if a.image:
-                subprocess.run(["docker", "cp", f"replaycheck-crash:{src}", os.path.join(a.out, "crash.apkrec")], check=True)
-            else:
-                shutil.copy(local, os.path.join(a.out, "crash.apkrec"))
-            if a.image:
-                subprocess.run(["docker", "rm", "-f", "replaycheck-crash"], capture_output=True)
-            rd = replay_exit("replay-crash", os.path.join(a.out, "crash.apkrec"), [], 10, "the crash replayed")
-            check(rd.get("result") == "crashed" and any("crashed after open" in n for n in rd.get("notes", [])),
-                  f"the report says it crashed after the open command: {rd.get('notes')}")
-        if a.image:
-            subprocess.run(["docker", "rm", "-f", "replaycheck-rec"], capture_output=True)  # its port, for the next recording
-        fixture2 = None
-        try:
-            if not a.image:
-                fixture2 = subprocess.Popen([sys.executable, fixture_py, os.path.join(a.out, "fixture")],
-                                            stdout=open(os.path.join(a.out, "fixture2.log"), "w"), stderr=subprocess.STDOUT)
-                fport = None
-                for _ in range(100):
-                    m = re.search(r"^ready (\d+)", read(os.path.join(a.out, "fixture2.log")), re.M)
-                    if m:
-                        fport = m.group(1)
-                        break
-                    time.sleep(0.1)
-                if not fport:
-                    raise SystemExit("the fixture server did not start again")
-            signin_checks(fport, lambda: fixture2 and (fixture2.terminate(), fixture2.wait()))
-        finally:
-            if fixture2 and fixture2.poll() is None:
-                fixture2.terminate()
+        if "basic" in a.part:
+            basic_checks(fport, lambda: fixture and (fixture.terminate(), fixture.wait()))
+        if "crash" in a.part:
+            crash_checks()
+        if "signin" in a.part:
+            if not a.image and fixture.poll() is not None:  # the first part stopped it
+                fixture, fport = start_fixture("fixture2.log")
+            signin_checks(fport, lambda: fixture and (fixture.terminate(), fixture.wait()))
     finally:
         if fixture:
             fixture.terminate()
@@ -864,8 +870,7 @@ def main():
             if p.poll() is None:
                 p.kill()
         if a.image:
-            for n in ["rec", "replay-a", "iso-1", "iso-2", "iso-3", "takeover", "quiet", "zero", "past-end", "no-input", "undated",
-                      "replay-b", "replay-c", "replay-d", "crash", "replay-crash", "rec2", "signin-a", "signin-b", "signin-c", "signin-d"]:
+            for n in [n for part in a.part for n in PARTS[part]]:
                 subprocess.run(["docker", "rm", "-f", f"replaycheck-{n}"], capture_output=True)
     done()
 

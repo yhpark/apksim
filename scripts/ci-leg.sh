@@ -14,8 +14,8 @@ smoke() {  # smoke PART...: ci-smoke.sh's parts, their files in smoke/ (the firs
 }
 tests() { scripts/ci-tests.sh "$IMAGE" "$@"; }  # tests PART...: ci-tests.sh's
 replay() { smoke replay; }
-evidence() {  # compares recorded pictures, which a full machine changes: once only the longest replay lane is left
-  after_lanes smoke/replay journey-cov bisect-scene-snap
+evidence() {  # compares recorded pictures, which a full machine changes: once only the lane that ends lightest is left
+  after_lanes smoke/replay replay-basic signin-scenes journey bisect-snap
   smoke evidence
 }
 suites() { tests suites; }
@@ -25,7 +25,7 @@ leg() {
     app) smoke app; smoke timing ;;
     serve) smoke serve ;;
     replay) run_lanes replay::replay evidence::evidence ;;
-    crawl) CRAWL_PARALLEL=3 smoke crawl ;;
+    crawl) CRAWL_PARALLEL=4 smoke crawl ;;
     suites) tests observer; run_lanes suites::suites device::device ;;
     options) tests options ;;
     *) echo "ci-leg.sh: no leg '$1'" >&2; exit 2 ;;

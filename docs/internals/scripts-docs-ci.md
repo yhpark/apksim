@@ -53,7 +53,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   "Several suites in one run"; `suites-check.py` in CI's quick checks, against instrument-check.py's stand-in apksim),
   `workers.py` (instrument.py `--workers`: processes that stay up and take classes from one
   queue, docs/workers.md; `workers-check.py` checks them on the test app), `affected.py` (instrument.py's test-impact recording and selection and its
-  time-balanced shards, see docs/affected-tests.md; `affected-check.py` checks them on the test app, breaking a file
+  time-balanced shards, see docs/affected-tests.md; `affected-check.py` checks them on the test app, breaking files
   and rebuilding it), `capacity.py` (the machine's usable cores and memory, what `-j auto` and `--shards auto` make of them, and
   the slots runs share with `APKSIM_JOBS`; `capacity-check.py` in CI's quick checks, made-up `/proc` and `/sys` trees and real
   processes), `affected-ci.py` (a pull request's affected-tests plan from the default branch's published map:
@@ -311,7 +311,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `index`, `tag`, `check-image`), `promote-release-check.py` (CI quick check: it on a fake registry that wants a
   token and redirects blob reads, made-up runs and a made-up tarball, and `INERT` against release.yml's `paths-ignore`
   on every file in the repository; no network, under a second) `ci-leg.sh`, `ci-tests.sh`, `ci-lanes.sh`,
-  `ci-changes.sh`, `ci-builder.sh`, `ci-class-apks.sh`, `ci-load-image.sh` and `ci-visual-diff.sh` (what `ci.yml`'s jobs
+  `ci-changes.sh`, `ci-builder.sh`, `ci-class-apks.sh`, `ci-load-image.sh`, `ci-fetch-artifact.py` and `ci-visual-diff.sh` (what `ci.yml`'s jobs
   run, "How long a pull request waits"; `ci-changes.sh --files < LIST` says what a list of files starts)
   and `ci-wait-artifact.sh` (a job waits for another's
   artifact in the same run) (see "Releases" and "Releases from candidates"),
@@ -597,13 +597,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     lanes side by side with `run_lanes` (`scripts/ci-lanes.sh`), each writing `lane-*.log` and ending with a `lanes:` line
     of seconds. `ci-leg.sh --check` (a quick check) fails for a part no leg runs and for a leg `ci.yml` does not name.
   - Lanes need host ports of their own: 7400-7409 and 7420-7435 in `app` and `timing`, 7470/7480/7490 in `device`,
-    7495-7498 in `replay` and `crawl`, 7510 in `evidence`, 7402-7405 in `serve`. `drive.py` takes `APKSIM_DRIVE_TRIES`,
+    7491-7498 in `replay` and `crawl`, 7510 in `evidence`, 7402-7406 in `serve`. `drive.py` takes `APKSIM_DRIVE_TRIES`,
     so a probe of a free port skips the 20 s of retries.
   - What compares times, counts pictures or compares recorded pictures must not share its cores: `timing` and `observer`
-    run alone, `evidence` once two of the three replay lanes are done. A recording replayed on a full machine draws a
+    run alone, `evidence` once one replay lane is left, `serve`'s sound and drag-window checks with nothing but each other. A recording replayed on a full machine draws a
     different frame at its marks ("diverged at point 4"), a decoder draws fewer than it must, and tests that follow the
     real clock miss their deadlines: each happened while the legs were packed.
-  `test-cpu-gate` (with the `build` job's image and the anchor's from GHCR, after `linux-smoke`) runs
+  `test-cpu-gate` (with the `build` job's image and the anchor's from GHCR, after `linux-smoke`; on pull requests only for
+  what most of a test run's CPU goes to, `cpu` in `ci-changes.sh`, on `main` always) runs
   `scripts/test-cpu-gate.py --advisory`: a summary and a warning, never a failure, until about 30 jobs have shown
   the runner's spread; deleting `--advisory` makes it fail (docs/test-cpu-gate.md "Making it required").
   `changed-lines` (issue 821, PRs that change the test app's own sources, after `linux-smoke`, informational) runs the debug suite in
@@ -684,7 +685,9 @@ What was changed, and what keeps it short:
 - **The longest path is `build`, then one leg.** `build` does not wait for `changes`. Its Gradle work comes whole from
   Actions' cache, the image's cached layers are pulled while the runtime compiles (`ci-builder.sh`,
   `docker-build.sh --prefetch`), and the image goes from BuildKit to a compressed file without Docker in between
-  (`docker-build.sh --save`).
+  (`docker-build.sh --save`). A leg reads that file into Docker while it downloads, in parallel ranges
+  (`ci-load-image.sh --artifact`, `ci-fetch-artifact.py`): `actions/download-artifact` took 8 to 60 s before the loading,
+  another 15, could start.
 - **Classes are translated once.** A container starts from the image, whose class cache was empty: each of a leg's ~50
   launches spent about 6 CPU-seconds translating the same APK (10.2 against 3.7 for a first launch). `build` translates the
   test APKs once (the Dockerfile's `ci-classes`, `docker-build.sh --classes`) and `ci-load-image.sh` lays the packs over
@@ -694,15 +697,18 @@ What was changed, and what keeps it short:
 - **Six legs of about the same length.** More, shorter legs wait longer for runners than they save, and each spends half
   a minute fetching the image. A new check goes into a leg with room, beside something that waits; look at the `lanes:`
   lines of a run first. Most checks wait more than they work: the app leg, one session of five minutes for the most part,
-  kept 1.1 of its 4 cores busy, and is now seven sessions beside each other.
+  kept 1.1 of its 4 cores busy, and is now seven sessions beside each other. A check of several independent parts takes one
+  to run (`replay-check.py --part`, `serve-check.py --rejoin-only`), so that its parts can be lanes.
 - **Nothing advisory before `linux-smoke`.** `test-cpu-gate`, `visual-diff`, `changed-lines`, `mac-native` and the arm64
-  jobs start after it on a pull request; `affected` and the arm64 jobs run only for changes that can reach them. A job
+  jobs start after it on a pull request; `affected`, `test-cpu-gate` and the arm64 jobs run only for changes that can reach them. A job
   after `linux-smoke` needs `!cancelled()` in its `if:`: without a status function GitHub skips a job when any job it
   needs, directly or not, was skipped, as `affected` often is.
 - **`startup-gate` stops when it knows.** A commit well within its budget is accepted before the 20 rounds are over
   (docs/startup-gate.md); one near or over it is measured as long as before.
-- **The same suite is not run for each question.** The run with two tests that end their process is also the sharded run
-  (`ci-tests.sh`, `suite_sharded`).
+- **The same suite, or walk, is not run for each question.** The run with two tests that end their process is also the
+  sharded run (`ci-tests.sh`, `suite_sharded`). `crawl-check.py`'s second walk is also the one with `--record-deps`, its
+  allow-list is matched against the full sweep's findings and walked with for one perturbation, and with `--quick` it has no
+  walk that only prints a time. `affected-check.py` breaks its three files in one build and runs the broken suite once.
 
 Not done: Macs and runners are the account's. With 40 jobs at once (GitHub Pro) the same jobs, replayed through the
 recorded pushes, wait about a minute less in the median and much less at the worst.

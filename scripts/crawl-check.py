@@ -6,23 +6,24 @@ Usage: crawl-check.py [--apk APK] [--out DIR] [--quick] [--docker IMAGE] [-j N] 
 1. A walk from the home screen, SecondActivity ("apksim://stack") and the dialogs screen finds the tabs, Trips,
    SecondActivity with its "Deeper" button and every dialog; every screen's path replays and is captured in a
    two-combination matrix (a screen whose path does not replay is a `replay` finding); nothing crashes.
-2. A second walk gives the same graph: the same screens (ids), the same transitions.
+2. A second walk gives the same graph: the same screens (ids), the same transitions (10's walk, whose starts are walk 1's
+   and the AppCompat check screen; --record-deps changes nothing a walk finds).
 3. The same APK as its own base, launched with a changed Settings value only the slot screen shows, is compared:
    exactly that screen is reported changed, no screen new or gone.
 4. A prepared start (`--setting`, `--sdcard-file`) reaches the screen that shows it.
 5. `--sweep all` on `apksim://faults` (deliberate faults: state kept with `remember`, text that clips at font scale 2,
    a spinner with no network, a layout that does not mirror, an unlabeled control, in Compose and in Views) reports each,
-   none of the controls beside them that do it right, one failing JUnit case per finding with its path, and exits 0
-   once `testapks/composeapp/crawl-allow-faults.txt` accepts them.
+   none of the controls beside them that do it right, one failing JUnit case per finding with its path;
+   `testapks/composeapp/crawl-allow-faults.txt` accepts each of them, and a `recreate` sweep with an allow-list exits 0.
 8. A walk seeded with walk 1's result (`--seed`) and `--only` one screen gives walk 1's screens, transitions and paths,
    walks that screen alone (`origin`), carries every other with its captures, prints `--events` lines beside the human
    ones, and takes under a fifth of walk 1's time. `--seed` without `--only`, or with `--base`, is refused.
 9. A seed walked with a long Settings value that makes the slot screen's text wrap (another structure), walked again
    seeded without it and `--only` that screen: the screen at its position replaces it (`replaces`), the rest is carried.
-10. `--record-deps` on home, SecondActivity and the AppCompat check screen: Trips' `sources` have `MainActivity.kt` and
+10. `--record-deps` on walk 1's starts and the AppCompat check screen: Trips' `sources` have `MainActivity.kt` and
    not `SecondActivity.kt`, SecondActivity's have `SecondActivity.kt`, the AppCompat screen lists its drawable and colour,
    `start_deps` has the Application's file, a walk without the flag has no `deps`, and a seeded walk carries `deps`.
-   Both walk times are printed.
+   The walk's time is printed; without --quick also what the same walk takes without the flag.
 11. One instance on the slot screen, whose Write button writes a Settings value and an /sdcard file the screen shows:
    after a walk that tapped Write, the screen's capture is the picture a walk that tapped nothing takes (the instance
    was launched again on an emptied slot, `relaunches`, for those two files), and with `--keep-app-state` it is not
@@ -43,7 +44,7 @@ Usage: crawl-check.py [--apk APK] [--out DIR] [--quick] [--docker IMAGE] [-j N] 
    opens) are `unstable` in a seed walk, home is not, and the same build walked against that seed with `--diff-seed`
    reports none of them changed, new or gone (exit 0). No screen of walk 1 is unstable.
 
---quick (CI, where the image is slow) walks to depth 2. --docker IMAGE runs crawl.py in the Linux image
+--quick (CI, where the image is slow) walks to depth 2 and leaves out what only prints a time. --docker IMAGE runs crawl.py in the Linux image
 (`--entrypoint crawl.py`, OUT mounted at /work) as scripts/ci-smoke.sh does. Exit status 1 on any failed expectation.
 """
 import argparse, concurrent.futures, hashlib, json, os, re, shutil, signal, subprocess, sys, threading, time
@@ -165,7 +166,7 @@ def main():
     opts = ["-j", str(args.j)] + (["--max-depth", "2"] if args.quick else []) + skip + rest
     starts = ["--start", "apksim://composeapp/home", "--start", "apksim://stack", "--start", "apksim://dialogs"]
     matrix = ["--matrix", "appearance=light,dark"]
-    a_dir, b_dir, c_dir, d_dir = (os.path.join(args.out, n) for n in ("a", "b", "base", "prepared"))
+    a_dir, c_dir, d_dir = (os.path.join(args.out, n) for n in ("a", "base", "prepared"))
 
     # 1
     doc, secs_a, _ = crawl(args.apk, a_dir, *starts, *matrix, *opts)
@@ -199,6 +200,7 @@ def main():
     check(any(e["action"] == "Share" for e in skipped), "a control on the skip list is not tapped (Share)")
     shaky = [(s["id"], s["unstable"]) for s in screens if s.get("unstable")]
     check(not shaky, "no screen of the test app's walk is unstable (read twice alike, no request failed)", str(shaky)[:600])
+    check("start_deps" not in doc and not any("deps" in s for s in screens), "without --record-deps no deps field is written")
 
     # 8: a seeded walk that walks one screen again (run right after walk 1 so secs_g vs secs_a is uncontended)
     seed_dir = os.path.join(args.out, "seeded")
@@ -240,20 +242,13 @@ def main():
             f.write("done\n")
 
     # Independent check groups below run concurrently when workers > 1 (Docker CI).
-    timings = {"b": 0, "c": 0, "d": 0, "e": 0, "f": 0, "plain": 0, "deps": 0, "dscreens": 0, "h": 0, "k": 0, "s": 0, "u": 0}
+    timings = {"c": 0, "d": 0, "e": 0, "f": 0, "plain": 0, "deps": 0, "dscreens": 0, "h": 0, "k": 0, "s": 0, "u": 0}
     sweep_state = {}
     state_ref = {}
     pj = min(args.j, 2) if workers > 1 else args.j
     popts = ["-j", str(pj)] + (["--max-depth", "2"] if args.quick else []) + skip + rest
 
-    def task_repeat():
-        # 2
-        doc2, timings["b"], _ = crawl(args.apk, b_dir, *starts, *popts, "--no-captures")
-        ga, gb = graph(doc), graph(doc2)
-        check(ga == gb, "a second walk gives the same graph", f"{len(ga[0])} vs {len(gb[0])} screens; only in 1st: "
-              f"{sorted(set(ga[1]) - set(gb[1]))[:3]}; only in 2nd: {sorted(set(gb[1]) - set(ga[1]))[:3]}")
-
-    def task_compare_and_unit():
+    def task_compare():
         # 3
         doc3, timings["c"], p3 = crawl(args.apk, c_dir, "--start", "apksim://composeapp/home", "--start", "apksim://slot",
                                        "--max-depth", "1", "-j", str(pj), "--base-option", "--setting global:apksim_slot_seed=changed",
@@ -266,7 +261,11 @@ def main():
               "with --base, exactly the changed screen is reported", f"changed={changed} others={others} slot={slot} of {len(cmp)}")
         diffs = (doc3.get("diffs") or {}).get(slot[0] if slot else "", {})
         check(any(d.get("map") and os.path.exists(os.path.join(c_dir, d["map"])) for d in diffs.values()), "the changed screen has a difference image")
+        logs = os.listdir(os.path.join(c_dir, "logs"))
+        check(any(n.startswith("new-instance-") for n in logs) and any(n.startswith("base-instance-") for n in logs),
+              "the two builds of a comparison keep separate logs", str(logs[:6]))
 
+    def task_prepared_and_unit():
         # 4
         doc4, timings["d"], _ = crawl(args.apk, d_dir, "--start", "apksim://slot", "--max-depth", "0", "--matrix", "appearance=light",
                                       "--setting", "global:apksim_slot_seed=prepared-by-crawl", "-j", str(pj))
@@ -322,22 +321,13 @@ def main():
                            "--max-screens", "1", "--max-depth", "0", "--no-captures", "-j", "1")
         check(len(doc8["screens"]) == 1 and any("--max-screens" in x for x in doc8["incomplete"]),
               "--max-screens also limits the starting screens", f"{len(doc8['screens'])} screens, {doc8['incomplete']}")
-        logs = os.listdir(os.path.join(c_dir, "logs"))
-        check(any(n.startswith("new-instance-") for n in logs) and any(n.startswith("base-instance-") for n in logs),
-              "the two builds of a comparison keep separate logs", str(logs[:6]))
 
-    faults = ["--start", "apksim://faults", "--sweep", "all", "-j", str(pj), "--no-captures", "--stable-ms", "200"]
-    allow_path = os.path.join(ROOT, "testapks/composeapp/crawl-allow-faults.txt")
-    if not args.no_sweep and DOCKER:
-        subprocess.run(["cp", allow_path, os.path.join(args.out, "allow.txt")], check=True)
-        allow_arg = "/work/allow.txt"
-    else:
-        allow_arg = allow_path
+    faults = ["--start", "apksim://faults", "-j", str(pj), "--no-captures", "--stable-ms", "200"]
 
     def task_sweep():
         # 6: the resilience sweep, on the screens with deliberate faults
         e_dir = os.path.join(args.out, "sweep")
-        doc5, timings["e"], p5 = crawl(args.apk, e_dir, *faults)
+        doc5, timings["e"], p5 = crawl(args.apk, e_dir, *faults, "--sweep", "all")
         found = {(f["perturbation"], f["rule"], f["screen"].split("-")[0]): f for f in doc5["findings"] if f["kind"] == "sweep"}
         want = {("process-death", "state-lost", "FaultsActivity"), ("recreate", "state-lost", "FaultsActivity"),
                 ("rotate", "state-lost", "FaultsActivity"), ("process-death", "state-lost", "FaultsViewsActivity"),
@@ -356,10 +346,18 @@ def main():
         check(p5.returncode == 1, "the run fails on findings", str(p5.returncode))
         suite = ET.parse(os.path.join(e_dir, "junit.xml")).getroot()
         failing = [c for c in suite.iter("testcase") if c.find("failure") is not None]
-        n_found = sum(1 for f in doc5["findings"] if f["kind"] == "sweep")
+        swept = [f for f in doc5["findings"] if f["kind"] == "sweep"]
+        n_found = len(swept)
         check(len(failing) == n_found and n_found >= len(want) and all("restart" in c.find("failure").text for c in failing),
               "JUnit has a failing case per finding, with the path to reproduce it", f"{len(failing)} failing for {n_found}")
-        sweep_state["n_found"] = n_found
+        sweep_state["recreate"] = sum(f["perturbation"] == "recreate" for f in swept)
+        # The committed allow-list accepts every finding of the full sweep, with no entry left over (crawl.py's own
+        # matching; task_sweep_allowed walks with a list).
+        import crawl as crawl_mod
+        rules = crawl_mod.read_allow(os.path.join(ROOT, "testapks/composeapp/crawl-allow-faults.txt"))
+        refused = [(f["rule"], f["screen"]) for f in swept if crawl_mod.allowed_by(f, rules) is None]
+        check(not refused and all(r["used"] for r in rules), "the test app's allow-list covers each finding, no entry stale",
+              f"refused {refused}, stale {[r['rule'] for r in rules if not r['used']]}")
         # 7: a sweep that the deadline cut short says so (it must not look like a pass)
         doc9, _, p9 = crawl(args.apk, os.path.join(args.out, "sweep-deadline"), "--start", "apksim://faults", "--sweep", "recreate",
                             "--max-seconds", "3", "--no-captures", "-j", "1")
@@ -369,8 +367,12 @@ def main():
         check(int(crash_fix.get("skipped")) >= 1, "its JUnit lists the cases that did not run as skipped")
 
     def task_sweep_allowed():
+        # One perturbation is enough to see a list at work (exit code, JUnit, stale entries).
         f_dir = os.path.join(args.out, "sweep-allowed")
-        doc6, timings["f"], p6 = crawl(args.apk, f_dir, *faults, "--allow", allow_arg, expect=(0,))
+        allow = os.path.join(args.out, "allow.txt")
+        with open(allow, "w") as f:
+            f.write("# accepted\nstate-lost  Faults*-*\n")
+        doc6, timings["f"], p6 = crawl(args.apk, f_dir, *faults, "--sweep", "recreate", "--allow", wpath(allow), expect=(0,))
         suite = ET.parse(os.path.join(f_dir, "junit.xml")).getroot()
         sweep_state["allowed"] = (p6.returncode, suite.get("failures"), int(suite.get("skipped")), doc6["sweep"]["stale"])
 
@@ -413,19 +415,22 @@ def main():
         check({e["id"] for e in cmp_evs} == walked_ids and any(e["status"] == "changed" and e.get("diffs") and e.get("ui_diff") for e in cmp_evs),
               "--diff-seed --events prints a compare line per walked screen, with its ui_diff and pixel diffs", str(cmp_evs[:2]))
 
-    dep_starts = ["--start", "apksim://composeapp/home", "--start", "apksim://stack", "--start", "apksim://appcompat",
-                  "--max-depth", "2", "--no-captures", "-j", str(pj)]
+    # 2 and 10: walk 1 again, with one more start and --record-deps, which must not change what a walk finds.
+    compat = "apksim://appcompat"
+    again = [*starts, "--start", compat, *popts, "--no-captures"]
 
-    def task_nodeps():
-        nodeps_dir = os.path.join(args.out, "nodeps")
-        doc13, timings["plain"], _ = crawl(args.apk, nodeps_dir, *dep_starts)
-        check("start_deps" not in doc13 and not any("deps" in s for s in doc13["screens"]),
-              "without --record-deps no deps field is written")
+    def task_nodeps():  # what --record-deps costs: the same walk without it
+        _, timings["plain"], _ = crawl(args.apk, os.path.join(args.out, "nodeps"), *again)
 
     def task_deps():
         deps_dir, dseed_dir = (os.path.join(args.out, n) for n in ("deps", "deps-seeded"))
-        doc14, timings["deps"], _ = crawl(args.apk, deps_dir, *dep_starts, "--record-deps")
+        doc14, timings["deps"], _ = crawl(args.apk, deps_dir, *again, "--record-deps")
         dscreens = doc14["screens"]
+        extra = {s["id"] for s in dscreens if s["path"].get("start") == compat}
+        ga, gb = graph(doc), graph({"screens": [s for s in dscreens if s["id"] not in extra],
+                                    "edges": [e for e in doc14["edges"] if e["from"] not in extra]})
+        check(ga == gb and extra, "a second walk gives the same graph", f"{len(ga[0])} vs {len(gb[0])} screens; only in 1st: "
+              f"{sorted(set(ga[1]) - set(gb[1]))[:3]}; only in 2nd: {sorted(set(gb[1]) - set(ga[1]))[:3]}")
         timings["dscreens"] = len(dscreens)
 
         def deps_of(pred):
@@ -674,10 +679,16 @@ def main():
         except CrawlFailure as e:
             check(False, str(e))
 
-    tasks = [task_compare_and_unit, task_repeat]
+    # The longest first, so that none is left running alone at the end.
+    tasks = [task_deps, task_stopped]
     if not args.no_sweep:
-        tasks += [task_sweep, task_sweep_allowed]
-    tasks += [task_deps, task_stopped, task_replace, task_nodeps, task_signin, task_state, task_unstable]
+        tasks += [task_sweep]
+    tasks += [task_compare, task_replace, task_signin, task_unstable, task_state]
+    if not args.no_sweep:
+        tasks += [task_sweep_allowed]
+    tasks += [task_prepared_and_unit]
+    if not args.quick:
+        tasks += [task_nodeps]
     if workers > 1:
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
             futs = [ex.submit(run_task, t) for t in tasks]
@@ -687,13 +698,13 @@ def main():
         for t in tasks:
             run_task(t)
 
-    if not args.no_sweep and "allowed" in sweep_state and "n_found" in sweep_state:
+    if not args.no_sweep and "allowed" in sweep_state and "recreate" in sweep_state:
         rc6, f6, s6, stale6 = sweep_state["allowed"]
-        n_found = sweep_state["n_found"]
-        check(rc6 == 0 and f6 == "0" and s6 == n_found and not stale6,
+        check(rc6 == 0 and f6 == "0" and s6 == sweep_state["recreate"] > 0 and not stale6,
               "an allow-list accepts them: exit 0, the cases skipped, no stale entry",
               f"exit {rc6}, failures {f6}, skipped {s6}, stale {stale6}")
-    print(f"     walk with --record-deps {timings['deps']:.0f} s, without {timings['plain']:.0f} s ({timings['dscreens']} screens)")
+    without = "" if args.quick else f", without {timings['plain']:.0f} s"
+    print(f"     walk with --record-deps {timings['deps']:.0f} s{without} ({timings['dscreens']} screens)")
 
     # 12: --keep-data with two instances (Mac only)
     if not DOCKER:
@@ -738,9 +749,9 @@ def main():
         for d in (prepared, prepared + ".device"):
             shutil.rmtree(d, ignore_errors=True)
 
-    print(f"timings: walk+captures {secs_a:.0f} s ({len(screens)} screens, {len(doc['edges'])} transitions), repeat walk {timings['b']:.0f} s, "
+    print(f"timings: walk+captures {secs_a:.0f} s ({len(screens)} screens, {len(doc['edges'])} transitions), "
           f"compare {timings['c']:.0f} s, prepared {timings['d']:.0f} s, sweep {timings['e']:.0f} s ({timings['f']:.0f} s with an allow-list), "
-          f"seeded walk of one screen {secs_g:.0f} s, walk with --record-deps {timings['deps']:.0f} s (without {timings['plain']:.0f} s), "
+          f"seeded walk of one screen {secs_g:.0f} s, walk with --record-deps {timings['deps']:.0f} s{without}, "
           f"slot walk with a relaunch {timings['h']:.0f} s, kept-data walk on two instances {timings['k']:.0f} s, "
           f"signed-in walk {timings['s']:.0f} s, unstable seed walk {timings['u']:.0f} s")
     if failures:

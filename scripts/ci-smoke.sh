@@ -1012,25 +1012,33 @@ run_lanes "slot::device_slot" "net-cache-crossapp::device_net_cache_crossapp" "s
 fi  # device
 
 if part replay; then
-replay_lane_main() {
-  REPLAYCHECK_PORT=7495 python3 "$ROOT/scripts/replay-check.py" "$APK" "$OUT/replay" --image "$IMAGE"  # docs/replay.md
-  # A Baseline Profile recorded from a run: its rules against the APK's DEX files, the start's end, restarts (docs/baseline-profile.md).
-  PROFILECHECK_PORT=7498 python3 "$ROOT/scripts/baseline-profile-check.py" "$APK" "$OUT/profile" --image "$IMAGE"
+replay_part() {  # docs/replay.md; the parts record for themselves, so they run side by side
+  REPLAYCHECK_PORT="$2" python3 "$ROOT/scripts/replay-check.py" "$APK" "$OUT/replay-$1" --image "$IMAGE" --part "$1"
 }
-replay_lane_journey_cov() {
-  JOURNEYCHECK_PORT=7497 python3 "$ROOT/scripts/journey-check.py" "$APK" "$OUT/journey" --image "$IMAGE"  # docs/replay.md
+replay_lane_basic() { replay_part basic 7491; }  # and 7492
+replay_lane_signin_scenes() {
+  replay_part signin 7493
+  # Scenes of linked instances sharing one backend, a phone with a watch, and a failing step caught (docs/scenes.md).
+  "$ROOT/scripts/scene-check.sh" "$IMAGE" "$APK" "$OUT/scenes"
+}
+replay_lane_cov_crash_profile() {
   # Coverage of test runs (docs/coverage.md), when the androidTest APK was built beside the APK.
   TESTAPK="$(dirname "$APK")/../androidTest/debug/app-debug-androidTest.apk"
   if [[ -f "$TESTAPK" ]]; then
-    mkdir -p "$OUT/cov" && cp "$APK" "$OUT/cov/app.apk" && cp "$TESTAPK" "$OUT/cov/test.apk" \
-      && python3 "$ROOT/scripts/coverage-check.py" app.apk test.apk out --apksim "docker run --rm --platform $PLATFORM -v $OUT/cov:/work $IMAGE" --local "$OUT/cov"
+    mkdir -p "$OUT/cov"
+    cp "$APK" "$OUT/cov/app.apk"
+    cp "$TESTAPK" "$OUT/cov/test.apk"
+    python3 "$ROOT/scripts/coverage-check.py" app.apk test.apk out --apksim "docker run --rm --platform $PLATFORM -v $OUT/cov:/work $IMAGE" --local "$OUT/cov"
   fi
+  replay_part crash 7494
+  # A Baseline Profile recorded from a run: its rules against the APK's DEX files, the start's end, restarts (docs/baseline-profile.md).
+  PROFILECHECK_PORT=7498 python3 "$ROOT/scripts/baseline-profile-check.py" "$APK" "$OUT/profile" --image "$IMAGE"
 }
-replay_lane_bisect_scene_snap() {
+replay_lane_journey() {
+  JOURNEYCHECK_PORT=7497 python3 "$ROOT/scripts/journey-check.py" "$APK" "$OUT/journey" --image "$IMAGE"  # docs/replay.md
+}
+replay_lane_bisect_snap() {
   BISECTCHECK_PORT=7496 python3 "$ROOT/scripts/bisect-rec-check.py" "$APK" "$OUT/bisect" --image "$IMAGE"  # docs/replay.md
-  # Scenes of linked instances sharing one backend, a phone with a watch, and a failing step caught (docs/scenes.md).
-  "$ROOT/scripts/scene-check.sh" "$IMAGE" "$APK" "$OUT/scenes"
-
   # Screenshot tests in the image (scripts/snapshot.py, docs/snapshots.md), on a small matrix: record goldens, run again
   # against them (the image must give the same pixels), then a spec whose home screen shows something else (one FAB tap)
   # must fail on exactly those captures. Reports in OUT/snapshots/*/report.html.
@@ -1089,7 +1097,8 @@ assert s["counts"]["regression"] == home and s["counts"]["missing"] == 0, s["cou
 print(f"visual diff: {home} regressions reported, threshold failed as asked")
 EOF
 }
-run_lanes "replay::replay_lane_main" "journey-cov::replay_lane_journey_cov" "bisect-scene-snap::replay_lane_bisect_scene_snap"
+run_lanes "replay-basic::replay_lane_basic" "signin-scenes::replay_lane_signin_scenes" "cov-crash-profile::replay_lane_cov_crash_profile" \
+  "journey::replay_lane_journey" "bisect-snap::replay_lane_bisect_snap"
 fi  # replay
 
 if part crawl || part evidence; then
@@ -1152,26 +1161,41 @@ dump_serve_container() {
 # apksim serve: a token (any address but loopback needs one), only serve's port published, the test app listed.
 SERVE_NAME=apksim-serve-smoke-$$ SERVE_PORT=7402
 head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$OUT/serve.token"
-docker run -d --name "$SERVE_NAME" --platform "$PLATFORM" -p "127.0.0.1:$SERVE_PORT:8080" -v "$OUT:/work" "$IMAGE" \
-  serve --bind 0.0.0.0 --token /work/serve.token --apps /work/app.apk --max-upload 64 \
-  --allow-origin https://dash.example --device-size hd720=1280x720@1.5 >/dev/null
+start_serve() {  # start_serve NAME PORT: a server with the options most checks need
+  docker run -d --name "$1" --platform "$PLATFORM" -p "127.0.0.1:$2:8080" -v "$OUT:/work" "$IMAGE" \
+    serve --bind 0.0.0.0 --token /work/serve.token --apps /work/app.apk --max-upload 64 \
+    --allow-origin https://dash.example --device-size hd720=1280x720@1.5 >/dev/null
+}
+start_serve "$SERVE_NAME" "$SERVE_PORT"
 trap 'dump_serve_container "$SERVE_NAME" serve 0; docker rm -f "$SERVE_NAME" >/dev/null 2>&1 || true' EXIT
 wait_health "$SERVE_PORT" "$OUT/serve.token"
-# Run the timing-sensitive drag-window and real-time audio checks uncontended before parallel lanes start: at the default
-# --in-flight, during a drag the window covers the 200 ms link and the video never drops to a keyframe (docs/serve.md
+# The timing-sensitive drag-window and real-time audio checks, with nothing but each other (half a core each) before the
+# parallel lanes start: at the default --in-flight, during a drag the window covers the 200 ms link and the video never drops to a keyframe (docs/serve.md
 # "Stream"), and under parallel load audio underruns can break Opus packet lateness (120 ms budget) and SINAD.
-python3 "$ROOT/scripts/serve-check.py" "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" --ack-delay 200 --window-only \
-  --allow-origin https://dash.example \
-  | tee "$OUT/serve-check-window.log"
+serve_lane_window() {
+  python3 "$ROOT/scripts/serve-check.py" "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" --ack-delay 200 --window-only \
+    --allow-origin https://dash.example | tee "$OUT/serve-check-window.log"
+}
 # The app's sound in a tab (docs/serve.md "Sound"): 16-bit PCM, unchanged, for a tab that does not ask for Opus; Opus
 # packets for one that does (audiocodec=opus), decoded by the image's own libopus into the clip's tone (the test app's
 # Settings tab), and the switch back to PCM a page whose decoder fails sends.
-APP_ID=$(curl -sf -H "Authorization: Bearer $(cat "$OUT/serve.token")" "http://127.0.0.1:$SERVE_PORT/api/apps" | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["id"])')
-python3 "$ROOT/scripts/serve-audio-check.py" "http://127.0.0.1:$SERVE_PORT" "$APP_ID" --token "$OUT/serve.token" --opus required \
-  --decode-exec "docker exec -i $SERVE_NAME" | tee "$OUT/serve-audio-check.log"
-serve_lane_primary() {
+serve_lane_audio() {
+  APP_ID=$(curl -sf -H "Authorization: Bearer $(cat "$OUT/serve.token")" "http://127.0.0.1:$SERVE_PORT/api/apps" | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["id"])')
+  python3 "$ROOT/scripts/serve-audio-check.py" "http://127.0.0.1:$SERVE_PORT" "$APP_ID" --token "$OUT/serve.token" --opus required \
+    --decode-exec "docker exec -i $SERVE_NAME" | tee "$OUT/serve-audio-check.log"
+}
+run_lanes "serve-window::serve_lane_window" "serve-audio::serve_lane_audio"
+serve_lane_session() {
   python3 "$ROOT/scripts/serve-check.py" "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" --max-upload-mb 64 \
-    --allow-origin https://dash.example --device-size hd720=1280x720@1.5 --h264 required --vp9 required --rejoin | tee "$OUT/serve-check.log"
+    --allow-origin https://dash.example --device-size hd720=1280x720@1.5 --h264 required --vp9 required | tee "$OUT/serve-check.log"
+}
+serve_lane_page() {  # what else a page does, on a server of its own: compare-check.py waits for one with no session left
+  SERVE_NAME=apksim-serve-page-$$ SERVE_PORT=7406
+  trap 'dump_serve_container "$SERVE_NAME" serve-page 0; docker rm -f "$SERVE_NAME" >/dev/null 2>&1 || true' EXIT
+  start_serve "$SERVE_NAME" "$SERVE_PORT"
+  wait_health "$SERVE_PORT" "$OUT/serve.token"
+  python3 "$ROOT/scripts/serve-check.py" "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" --allow-origin https://dash.example \
+    --rejoin-only | tee "$OUT/serve-check-rejoin.log"
   # An app that restarts its own process comes back for the same tab (docs/restart.md).
   python3 "$ROOT/scripts/restart-check.py" --serve-url "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" | tee "$OUT/restart-check.log"
   # Issue 336: a web link the app opens (a browser sign-in) reaches the tab, and its final address comes back as `open URL`.
@@ -1204,16 +1228,11 @@ serve_lane_primary() {
   python3 "$ROOT/scripts/inspector-check.py" "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" | tee "$OUT/inspector-check.log"
   python3 "$ROOT/scripts/share-check.py" "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" --off | tee "$OUT/share-check-off.log"
 }
-serve_lane_secondary() {
+serve_lane_slow() {
   # A slow link's window: acks and pongs held 200 ms against a second serve with a cap of 4 (the check looks at the
   # stats' window right after its drag: it must be above 2 and within the cap).
   SERVE2_NAME=apksim-serve-slow-$$ SERVE2_PORT=7403
-  SERVE3_NAME=apksim-serve-kept-$$ SERVE3_PORT=7404
-  SERVE4_NAME=apksim-serve-max1-$$ SERVE4_PORT=7405
-  trap 'dump_serve_container "$SERVE2_NAME" serve-slow 0
-    dump_serve_container "$SERVE3_NAME" serve-kept 0
-    dump_serve_container "$SERVE4_NAME" serve-max1 1
-    docker rm -f "$SERVE2_NAME" "$SERVE3_NAME" "$SERVE4_NAME" >/dev/null 2>&1 || true' EXIT
+  trap 'dump_serve_container "$SERVE2_NAME" serve-slow 0; docker rm -f "$SERVE2_NAME" >/dev/null 2>&1 || true' EXIT
   # It also hands out a fixture skin (--skins, docs/serve.md "Skins"): /api/skins and its images, checked below.
   rm -rf "$OUT/skins" && python3 "$ROOT/scripts/serve-skin-check.py" --write-fixture "$OUT/skins"
   docker run -d --name "$SERVE2_NAME" --platform "$PLATFORM" -p "127.0.0.1:$SERVE2_PORT:8080" \
@@ -1228,9 +1247,10 @@ serve_lane_secondary() {
     --state /opt/apksim/work --disabled-url "http://$SERVE_IP:8080" | tee "$OUT/takeover-check.log"
   python3 "$ROOT/scripts/serve-check.py" "http://127.0.0.1:$SERVE2_PORT" --token "$OUT/serve.token" --ack-delay 200 --in-flight 4 \
     | tee "$OUT/serve-check-slow.log"
-  dump_serve_container "$SERVE2_NAME" serve-slow 0
-  docker rm -f "$SERVE2_NAME" >/dev/null 2>&1 || true
-
+}
+serve_lane_kept() {
+  SERVE3_NAME=apksim-serve-kept-$$ SERVE3_PORT=7404
+  trap 'dump_serve_container "$SERVE3_NAME" serve-kept 0; docker rm -f "$SERVE3_NAME" >/dev/null 2>&1 || true' EXIT
   # Kept sessions (issue 221): a third serve that keeps them; the check reads the running app's slot inside the container.
   docker run -d --name "$SERVE3_NAME" --platform "$PLATFORM" -p "127.0.0.1:$SERVE3_PORT:8080" -v "$OUT:/work" "$IMAGE" \
     serve --bind 0.0.0.0 --token /work/serve.token --apps /work/app.apk --max 3 --keep-max 10 --allow-share --max-viewers 44 --inspect-network --allow-logcat >/dev/null
@@ -1242,17 +1262,17 @@ serve_lane_secondary() {
   # Shared sessions: a session's view-only link, its rules, and 40 viewers at once (the limit is 44: one more is refused).
   python3 "$ROOT/scripts/share-check.py" "http://127.0.0.1:$SERVE3_PORT" --token "$OUT/serve.token" --swarm python \
     --viewers 40 --seconds 6 --server-max 44 | tee "$OUT/share-check.log"
-  dump_serve_container "$SERVE3_NAME" serve-kept 0
-  docker rm -f "$SERVE3_NAME" >/dev/null 2>&1 || true
-
+}
+serve_lane_standby() {
+  SERVE4_NAME=apksim-serve-max1-$$ SERVE4_PORT=7405
+  trap 'dump_serve_container "$SERVE4_NAME" serve-max1 1; docker rm -f "$SERVE4_NAME" >/dev/null 2>&1 || true' EXIT
   python3 "$ROOT/scripts/trace-viewer-check.py" --csp-only
   # The warm-launch standby (on by default) against --max: none while the only session allowed runs, one once it ends.
   docker run -d --name "$SERVE4_NAME" --platform "$PLATFORM" -p "127.0.0.1:$SERVE4_PORT:8080" -v "$OUT:/work" "$IMAGE" \
     serve --bind 0.0.0.0 --token /work/serve.token --apps /work/app.apk --max 1 --warm off >/dev/null
   wait_health "$SERVE4_PORT" "$OUT/serve.token"
   python3 "$ROOT/scripts/serve-standby-check.py" "http://127.0.0.1:$SERVE4_PORT" --token "$OUT/serve.token" \
-    --exec "docker exec $SERVE4_NAME" | tee "$OUT/serve-standby-check.log" \
-    || { dump_serve_container "$SERVE4_NAME" serve-max1 1; docker rm -f "$SERVE4_NAME" >/dev/null 2>&1 || true; exit 1; }
+    --exec "docker exec $SERVE4_NAME" | tee "$OUT/serve-standby-check.log"
   dump_serve_container "$SERVE4_NAME" serve-max1 1
   docker rm -f "$SERVE4_NAME" >/dev/null 2>&1 || true
   # A read-only cache folder: one line naming the mount to use instead, exit 2, at once (a warm launch once hung on it).
@@ -1276,7 +1296,8 @@ serve_lane_secondary() {
   [[ "$ro_code" == 2 && "$ro_out" == *"handoff"*"is not writable"*"classes:ro"* ]] \
     || { echo "serve: a read-only work/cache, warm: exit $ro_code, wanted 2 after a hand-off and the message; output:" >&2; echo "$ro_out" | tail -20 >&2; exit 1; }
 }
-run_lanes "serve-primary::serve_lane_primary" "serve-secondary::serve_lane_secondary"
+run_lanes "serve-session::serve_lane_session" "serve-page::serve_lane_page" "serve-slow::serve_lane_slow" "serve-kept::serve_lane_kept" \
+  "serve-standby::serve_lane_standby"
 )
 fi  # serve
 echo "smoke test passed (parts: ${SMOKE_PARTS:-all})"
