@@ -316,6 +316,43 @@ public final class LocalSockets {
       applyMode(path, mode);
     }
 
+    // Who owns a file, and its extended attributes: FileAttributes.
+    @Implementation
+    protected void chown(String path, int uid, int gid) throws android.system.ErrnoException {
+      FileAttributes.chown("chown", path, uid, gid);
+    }
+
+    @Implementation
+    protected void lchown(String path, int uid, int gid) throws android.system.ErrnoException {
+      FileAttributes.chown("lchown", path, uid, gid, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    }
+
+    @Implementation
+    protected void fchown(FileDescriptor fd, int uid, int gid) throws android.system.ErrnoException {
+      requireValid(fd, "fchown");
+      FileAttributes.requireOwnIds("fchown", uid, gid);
+    }
+
+    @Implementation
+    protected byte[] getxattr(String path, String name) throws android.system.ErrnoException {
+      return FileAttributes.get(path, name);
+    }
+
+    @Implementation
+    protected String[] listxattr(String path) throws android.system.ErrnoException {
+      return FileAttributes.list(path);
+    }
+
+    @Implementation
+    protected void removexattr(String path, String name) throws android.system.ErrnoException {
+      FileAttributes.remove(path, name);
+    }
+
+    @Implementation
+    protected void setxattr(String path, String name, byte[] value, int flags) throws android.system.ErrnoException {
+      FileAttributes.set(path, name, value, flags);
+    }
+
     private static void requireValid(FileDescriptor fd, String fn) throws android.system.ErrnoException {
       if (fd == null || !fd.valid()) throw new android.system.ErrnoException(fn, OsConstants.EBADF);
     }

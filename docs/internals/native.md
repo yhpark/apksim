@@ -351,6 +351,25 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - Not done: `getauxval(AT_HWCAP)` is still 0, so a library that asks it (cpuinfo on arm64) sees no optional CPU
     features. A host function bound as it is (`strtol`) does not reach a copy of errno's address the caller took before the
     call (clang keeps `__errno()`'s answer): `errno = 0; strtol(...); errno == ERANGE` in one function reads 0 on the Mac.
+- Small imports the Expo report of issue 1058 named (`bionic_net.c`, `bionic_common.c`, `bionic_sys.c`), each a stub before:
+  - `recvmmsg` and `sendmmsg` (QUIC: react-native-quick-crypto; Mac only), as the kernel's over the shim's `recvmsg` and
+    `sendmsg`, so addresses, flags, timestamps and `network offline` are theirs, message by message. The answer is how many were done; an error
+    is -1 only when it was the first message's. `MSG_WAITFORONE` waits for one; the time limit is looked at after each datagram and
+    what is left of it written back (a call waiting for the next datagram waits on, there too); an error the socket held comes
+    first; `sendmmsg` takes 1024 at most and stops after a stream took part of a message. Both set errno where a caller in a
+    loop keeps a pointer to it. Also raw (243, 269). Not done: an error after the first datagram is lost (Linux gives it to the next
+    call), and ancillary data is dropped on sending, as `sendmsg` does.
+  - `__libc_current_sigrtmin` and `sigrtmax` (`SIGRTMIN`: Sentry's NDK library): 42 and 64, both hosts. Bionic keeps 32 to 41
+    (the NDK 29's libc.a, API 36; 41 is the first in NDK 27's); glibc's own answers 34. Such a signal is like any other here: a handler is remembered and never
+    run, sending one that has a handler does nothing (0), and without one is EINVAL on the Mac, where a device ends the
+    process. So a library that asks another thread for its stack by signal waits until it gives up.
+  - The twelve `xattr` calls (Mac; raw 5 to 16 too): macOS's have more arguments and other flags, so they were refused. What
+    an app may on a device: `user.` names on files and folders; `trusted.`, `security.` and names without a namespace fail as the
+    kernel answers an app. Kept on the host's file by the same name, so Java's (`FileAttributes`, robolectric-overrides.md) and these agree;
+    the host's own attributes are not listed. Not done: names above macOS's 127 bytes (ENAMETOOLONG; Linux takes 255), f2fs's
+    limit of about 4 KB for a file's attributes, SELinux's own `security.selinux` (a device lists it).
+  - `hostfixture.c` `messages` and `attributes`, `libcfixture.c` `signals` / `NativeLoaderTest.recvmmsgAndSendmmsgTakeSeveralDatagrams`,
+    `extendedAttributesAreLinuxs`, `signalNumbersAreLinuxs`. Not compared with a device or an emulator.
 - `alooper.c` (Mac and Linux): the NDK's `ALooper_*` (prepare, forThread, acquire, release, addFd, removeFd,
   pollOnce, pollAll, wake), which native SDKs run their event loops on (issue 477: Mapbox's common library ended the
   app at `ALooper_prepare`). Watched fds are polled with poll(2), level-triggered as epoll is, with Android's
@@ -431,7 +450,7 @@ memory, and loading read all of it before too (for `mrs`).
 
 Not done: a WireGuard tunnel was not brought up (`VpnService`). On the Mac: Go's SIGURG preemption (a goroutine that loops without
 calls is not interrupted) and its profiler's timers; child processes (`clone` is ENOSYS) and a raw thread `exit`; futex
-operations other than WAIT and WAKE; inotify, recvmmsg, netlink (Go lists no network interfaces, as on Android 11 and
+operations other than WAIT and WAKE; inotify, netlink (Go lists no network interfaces, as on Android 11 and
 later); a bad pointer is a crash where the kernel says EFAULT. `svc` with another number than 0, or in code made at run time, still ends with
 SIGSYS (host.md "Fatal signals"; `gaps-fixture`). A 4 KB-aligned library of this kind under `--move-shared-data` was not tried. On x86_64 Linux nothing is rewritten: Go's slot there (`fs:0x10`) is glibc's.
 
