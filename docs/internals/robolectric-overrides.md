@@ -81,7 +81,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     groups and -1 succeed and change nothing, any other id is EPERM, a missing file ENOENT; before, all succeeded.
     ContextImpl asks for the cache group as it makes the cache folders. Not done: groups a permission gives (inet), and a file of the host's
     that would not be the app's (EPERM on a device). `stat`, `lstat` and `fstat` answer the app's uid as owner and group too (Robolectric's
-    are 0, so giving a file the owner another has would be EPERM), and 0 for the system's folders (`/system`, `/proc`, `/dev`...). Still
+    are 0, so giving a file the owner another has would be EPERM), and 0 for the system's folders (`/system`, `/proc`, `/dev`...; `fstat` by the path the descriptor has open, so a file
+    apksim serves from a host folder under a system path is the app's there). `getuid`, `geteuid`, `getgid` and `getegid` are
+    `Process.myUid()` (they were 0, so `chown(f, getuid(), getgid())` would be EPERM). Not done: `setuid` and its kind, which succeed and change nothing. Still
     Robolectric's: inode 0, an empty answer for a missing file, and for `fstat` nothing but the owner; a group of shared storage
     (`media_rw`) is not told. `fchmod`, which did nothing, is `chmod` of the file the descriptor has open.
   - `libcore.io.Linux.setxattr`, with `getxattr`, `listxattr` and `removexattr`: `user.` attributes, kept on the host's file through the JDK

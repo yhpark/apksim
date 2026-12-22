@@ -19,6 +19,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.io.FileDescriptor
+import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ReadOnlyBufferException
@@ -152,6 +153,7 @@ class FrameworkNativesTest {
   fun chownTakesOnlyTheAppsOwnIds() {
     val file = File.createTempFile("owner", null, context.cacheDir)
     val own = Process.myUid()
+    assertEquals("getuid, geteuid, getgid, getegid", List(4) { own }, listOf(Os.getuid(), Os.geteuid(), Os.getgid(), Os.getegid()))
     RandomAccessFile(file, "rw").use { open ->
       val calls = listOf<Pair<String, (Int, Int) -> Unit>>(
         "chown" to { u, g -> Os.chown(file.path, u, g) },
@@ -162,6 +164,7 @@ class FrameworkNativesTest {
         call(-1, own)
         call(own, -1)
         call(-1, -1)
+        call(Os.getuid(), Os.getgid())
         errno("$name to root", OsConstants.EPERM) { call(0, -1) }
         errno("$name to another app", OsConstants.EPERM) { call(own + 1, own) }
         errno("$name to root's group", OsConstants.EPERM) { call(-1, 0) }
@@ -172,6 +175,10 @@ class FrameworkNativesTest {
         }
       }
       assertEquals("the system's files are root's", 0, Os.stat("/system").st_uid)
+      for (path in listOf("/dev/urandom", "/etc/hosts")) {
+        FileInputStream(path).use { assertEquals("$path, open", 0, Os.fstat(it.fd).st_uid) }
+        assertEquals(path, 0, Os.stat(path).st_uid)
+      }
     }
     file.delete()
     errno("chown of nothing", OsConstants.ENOENT) { Os.chown(file.path, own, own) }

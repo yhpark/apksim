@@ -5,6 +5,7 @@ import android.os.UserHandle;
 import android.system.ErrnoException;
 import android.system.OsConstants;
 import android.system.StructStat;
+import java.io.FileDescriptor;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -57,11 +58,26 @@ final class FileAttributes {
   static StructStat owned(StructStat s, String path) {
     if (path == null) return s;
     Path p = Path.of(path).normalize();
-    if (p.isAbsolute() && (p.getNameCount() == 0 || SYSTEM.contains(p.getName(0).toString()))) return s;
-    return Files.exists(p, LinkOption.NOFOLLOW_LINKS) ? owned(s) : s;
+    return !systems(p) && Files.exists(p, LinkOption.NOFOLLOW_LINKS) ? owned(s) : s;
   }
 
-  static StructStat owned(StructStat s) {
+  /** The same for an open descriptor: what has no path (a pipe, a socket, a deleted file) is the app's, which made it. */
+  static StructStat owned(StructStat s, FileDescriptor fd) {
+    try {
+      if (systems(Path.of(RemoteFds.pathOf(fd)))) return s;
+    } catch (IOException | ReflectiveOperationException e) {
+      // no path
+    }
+    return owned(s);
+  }
+
+  private static boolean systems(Path p) {
+    if (!p.isAbsolute()) return false;
+    if (p.startsWith("/private/etc")) return true;  // a Mac's /etc, as a descriptor names it
+    return p.getNameCount() == 0 || SYSTEM.contains(p.getName(0).toString());
+  }
+
+  private static StructStat owned(StructStat s) {
     int uid = Process.myUid();
     return new StructStat(s.st_dev, s.st_ino, s.st_mode, s.st_nlink, uid, uid, s.st_rdev, s.st_size, s.st_atim, s.st_mtim,
         s.st_ctim, s.st_blksize, s.st_blocks);

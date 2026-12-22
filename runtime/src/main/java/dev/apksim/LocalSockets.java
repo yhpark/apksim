@@ -287,6 +287,28 @@ public final class LocalSockets {
       return android.os.Process.myPid();
     }
 
+    // Os.getuid and the like: as Process.myUid, and as stat tells of the app's files (they answered 0, which is root).
+    // An app's group has its uid's number.
+    @Implementation
+    protected int getuid() {
+      return android.os.Process.myUid();
+    }
+
+    @Implementation
+    protected int geteuid() {
+      return android.os.Process.myUid();
+    }
+
+    @Implementation
+    protected int getgid() {
+      return android.os.Process.myUid();
+    }
+
+    @Implementation
+    protected int getegid() {
+      return android.os.Process.myUid();
+    }
+
     /** Robolectric's own poll, for descriptors that are not a LocalServerSocket's. */
     private int original(StructPollfd[] fds, int timeoutMs) throws android.system.ErrnoException {
       try {
@@ -340,7 +362,7 @@ public final class LocalSockets {
     @Override
     protected android.system.StructStat fstat(FileDescriptor fd) throws android.system.ErrnoException {
       android.system.StructStat s = super.fstat(fd);
-      return fd != null && fd.valid() ? FileAttributes.owned(s) : s;
+      return fd != null && fd.valid() ? FileAttributes.owned(s, fd) : s;
     }
 
     @Implementation
