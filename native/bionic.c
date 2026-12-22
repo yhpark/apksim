@@ -1092,7 +1092,13 @@ static int s_getschedparam(pthread_t t, int *policy, int *param) {
   return 0;
 }
 static int s_atfork(void (*a)(void), void (*b)(void), void (*c)(void), void *d) { return 0; }
+// As Process.myTid and /proc/self/task have it (devicepaths.c): the main thread's is the process's id.
+static long (*thread_number)(void);
+__attribute__((constructor)) static void find_thread_number(void) {
+  thread_number = (long (*)(void))dlsym(RTLD_DEFAULT, "apksim_thread_id");  // that library is in the process from its start
+}
 static long s_gettid(void) {
+  if (thread_number) return thread_number();
   uint64_t id;
   pthread_threadid_np(NULL, &id);
   return (long)id;
@@ -1413,7 +1419,13 @@ static long s_syscall(long n, long a, long b, long c, long d, long e, long f) {
   set_errno(a2d_errno((int)-r));
   return -1;
 }
-static int s_prctl(int o, long a, long b, long c, long d) { return o == 15 ? 0 : (errno = EINVAL, -1); }
+static int s_prctl(int o, long a, long b, long c, long d) {
+  if (o != 15 /* PR_SET_NAME */) return errno = EINVAL, -1;
+  char name[16];
+  strlcpy(name, a ? (const char *)a : "", sizeof name);  // the kernel's 15 characters
+  pthread_setname_np(name);
+  return 0;
+}
 static int s_system_property_get(const char *n, char *v) {
   if (n && v && !strcmp(n, "ro.build.version.sdk") && aaudio_enabled()) {
     strcpy(v, "37");

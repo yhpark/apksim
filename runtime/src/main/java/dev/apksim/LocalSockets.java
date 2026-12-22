@@ -287,6 +287,28 @@ public final class LocalSockets {
       return android.os.Process.myPid();
     }
 
+    /** Os.gettid: as Process.myTid (it answered 0). */
+    @Implementation
+    protected int gettid() {
+      return android.os.Process.myTid();
+    }
+
+    /** Os.readlink, which answered null: how an app asks where a descriptor's path in /proc/self/fd leads. */
+    @Implementation
+    protected String readlink(String path) throws android.system.ErrnoException {
+      try {
+        return java.nio.file.Files.readSymbolicLink(java.nio.file.Path.of(path)).toString();
+      } catch (java.nio.file.NotLinkException e) {
+        throw new android.system.ErrnoException("readlink", OsConstants.EINVAL);
+      } catch (java.nio.file.NoSuchFileException e) {
+        throw new android.system.ErrnoException("readlink", OsConstants.ENOENT);
+      } catch (java.nio.file.AccessDeniedException e) {
+        throw new android.system.ErrnoException("readlink", OsConstants.EACCES);
+      } catch (IOException e) {
+        throw new android.system.ErrnoException("readlink", OsConstants.EIO);
+      }
+    }
+
     /** Robolectric's own poll, for descriptors that are not a LocalServerSocket's. */
     private int original(StructPollfd[] fds, int timeoutMs) throws android.system.ErrnoException {
       try {
