@@ -13,6 +13,17 @@ import concurrent.futures, http.client, io, json, os, sys, time, urllib.error, u
 CHUNK, WORKERS, TRIES = 8 << 20, 8, 4
 
 
+def tried(what):
+    """what(), again after a pause when the network or the server failed."""
+    for attempt in range(TRIES):
+        try:
+            return what()
+        except (OSError, http.client.HTTPException):  # URLError and timeouts are OSErrors; a cut body is not
+            if attempt == TRIES - 1:
+                raise
+            time.sleep(1 + attempt)
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None
@@ -47,20 +58,16 @@ class Ranges(io.RawIOBase):
         self.size = int(self.get(0, 1, True))
 
     def get(self, start, end, want_size=False):
-        for attempt in range(TRIES):
-            try:
-                req = urllib.request.Request(self.url, headers={"Range": f"bytes={start}-{end - 1}"})
-                with urllib.request.urlopen(req, timeout=30) as r:
-                    if r.status != 206:
-                        raise OSError(f"no ranges: status {r.status}")
-                    data = r.read()
-                    if len(data) != end - start:
-                        raise OSError(f"{len(data)} bytes of {end - start}")
-                    return r.headers["Content-Range"].rsplit("/", 1)[1] if want_size else data
-            except (OSError, http.client.HTTPException):  # URLError and timeouts are OSErrors; a cut body is not
-                if attempt == TRIES - 1:
-                    raise
-                time.sleep(1 + attempt)
+        def once():
+            req = urllib.request.Request(self.url, headers={"Range": f"bytes={start}-{end - 1}"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                if r.status != 206:
+                    raise OSError(f"no ranges: status {r.status}")
+                data = r.read()
+                if len(data) != end - start:
+                    raise OSError(f"{len(data)} bytes of {end - start}")
+                return r.headers["Content-Range"].rsplit("/", 1)[1] if want_size else data
+        return tried(once)
 
     def seekable(self):
         return True
@@ -118,10 +125,15 @@ def self_test():
             z.writestr(name, data)
     blob = blob.getvalue()
     drops = [2]  # requests to answer short, as a dropped connection does
+    errors = ["/artifacts?", "/zip"]  # the API's first answer to each is a 502
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            if "/artifacts?" in self.path:
+            if errors and errors[0] in self.path:
+                errors.pop(0)
+                self.send_response(502)
+                body = b""
+            elif "/artifacts?" in self.path:
                 body = json.dumps({"artifacts": [{"id": 5, "expired": True}, {"id": 3, "expired": False}, {"id": 4, "expired": False}]}).encode()
                 self.send_response(200)
             elif self.path.endswith("/actions/artifacts/4/zip"):
@@ -154,9 +166,9 @@ def self_test():
     os.environ.update(GITHUB_API_URL=f"http://127.0.0.1:{port}", GITHUB_REPOSITORY="o/r", GITHUB_RUN_ID="1", GH_TOKEN="t", no_proxy="*")
     for name, data in want.items():
         out = io.BytesIO()
-        copy(signed_url("image"), name, out)
+        copy(tried(lambda: signed_url("image")), name, out)
         assert out.getvalue() == data, name
-    assert drops[0] == 0
+    assert drops[0] == 0 and not errors
     print("ci-fetch-artifact.py: all checks passed")
 
 
@@ -164,4 +176,4 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         self_test()
     else:
-        copy(signed_url(sys.argv[1]), sys.argv[2], sys.stdout.buffer)
+        copy(tried(lambda: signed_url(sys.argv[1])), sys.argv[2], sys.stdout.buffer)

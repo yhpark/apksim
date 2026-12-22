@@ -32,12 +32,12 @@ run_lanes() {
   return "$status"
 }
 
-# after_lanes DIR LABEL...: waits until the lanes a run_lanes with OUT=DIR started have ended (at most ten minutes), for
-# what should not run beside them.
+# after_lanes DIR LABEL...: waits until the lanes a run_lanes with OUT=DIR started have ended, for what should not run
+# beside them. No longer than ten minutes, nor than the lane they are in, if DIR is one of OUT's (it may fail before them).
 after_lanes() {
-  local dir="$1" label i
+  local dir="$1" label end=$((SECONDS + 600))
   shift
   for label in "$@"; do
-    for ((i = 0; i < 1200; i++)); do [[ -f "$dir/.lane-$label-done" ]] && break; sleep 0.5; done
+    until [[ -f "$dir/.lane-$label-done" || -f "${OUT:-}/.lane-${dir##*/}-done" ]] || ((SECONDS >= end)); do sleep 0.5; done
   done
 }

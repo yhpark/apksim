@@ -15,7 +15,7 @@ smoke() {  # smoke PART...: ci-smoke.sh's parts, their files in smoke/ (the firs
 tests() { scripts/ci-tests.sh "$IMAGE" "$@"; }  # tests PART...: ci-tests.sh's
 replay() { smoke replay; }
 evidence() {  # compares recorded pictures, which a full machine changes: once only the lane that ends lightest is left
-  after_lanes smoke/replay replay-basic signin-scenes journey bisect-snap
+  after_lanes smoke/replay replay-basic signin-scenes journey-skin bisect-snap
   smoke evidence
 }
 suites() { tests suites; }

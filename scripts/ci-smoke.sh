@@ -21,8 +21,9 @@ drive() { python3 "$ROOT/scripts/drive.py" "$PORT" "$@"; }
 # SMOKE_PARTS (space-separated; default all) runs only some parts, as CI's parallel legs do: app (one instance driven
 # over the control channel, the adb device, --activity, the camera, crashes and exits), timing (what compares times or counts
 # pictures: gestures, still frames, a decoder; run it with nothing beside it), device (network, data slot, APK
-# cache, standby pool and spawn race, memory pressure), replay (replay, bisect, journeys, coverage, Baseline Profiles, screenshot tests), crawl,
-# evidence (a bug's recording to pull request evidence, a skin drawn around the screen) and serve (with its standby at --max
+# cache, standby pool and spawn race, memory pressure), replay (replay, bisect, journeys, scenes, coverage, Baseline Profiles,
+# screenshot tests, a skin drawn around the screen), crawl,
+# evidence (a bug's recording to pull request evidence) and serve (with its standby at --max
 # and a read-only cache folder).
 part() { [[ " ${SMOKE_PARTS:-all} " == *" all "* || " ${SMOKE_PARTS:-all} " == *" $1 "* ]]; }
 
@@ -1034,8 +1035,11 @@ replay_lane_cov_crash_profile() {
   # A Baseline Profile recorded from a run: its rules against the APK's DEX files, the start's end, restarts (docs/baseline-profile.md).
   PROFILECHECK_PORT=7498 python3 "$ROOT/scripts/baseline-profile-check.py" "$APK" "$OUT/profile" --image "$IMAGE"
 }
-replay_lane_journey() {
+replay_lane_journey_skin() {
   JOURNEYCHECK_PORT=7497 python3 "$ROOT/scripts/journey-check.py" "$APK" "$OUT/journey" --image "$IMAGE"  # docs/replay.md
+  # A skin drawn around the screen (docs/skins.md "Drawing"): the cutout and rounded corners the app is told, shot --skin's
+  # pixels, a rotation turning both, skin off and an unknown skin refused (the window's clicks are Mac only: --window there).
+  python3 "$ROOT/scripts/skin-window-check.py" "$APK" --docker "$IMAGE" --out "$OUT/skin" --port 7510 | tee "$OUT/skin-check.log"
 }
 replay_lane_bisect_snap() {
   BISECTCHECK_PORT=7496 python3 "$ROOT/scripts/bisect-rec-check.py" "$APK" "$OUT/bisect" --image "$IMAGE"  # docs/replay.md
@@ -1098,7 +1102,7 @@ print(f"visual diff: {home} regressions reported, threshold failed as asked")
 EOF
 }
 run_lanes "replay-basic::replay_lane_basic" "signin-scenes::replay_lane_signin_scenes" "cov-crash-profile::replay_lane_cov_crash_profile" \
-  "journey::replay_lane_journey" "bisect-snap::replay_lane_bisect_snap"
+  "journey-skin::replay_lane_journey_skin" "bisect-snap::replay_lane_bisect_snap"
 fi  # replay
 
 if part crawl || part evidence; then
@@ -1111,21 +1115,17 @@ crawl_lane_main() {
   python3 "$ROOT/scripts/crawl-check.py" --docker "$IMAGE" --apk "$APK" --out "$OUT/crawl" --quick \
     ${CRAWL_PARALLEL:+--parallel "$CRAWL_PARALLEL"} --signal-after-timing "$CRAWL_TIMING_FLAG" | tee "$OUT/crawl-check.log"
 }
-crawl_lane_evidence_skin() {
+crawl_lane_evidence() {
   # Wait until crawl-check's timing-sensitive baseline/seeded walks (#1 and #8) finish so they run uncontended.
   part crawl && for _ in $(seq 1 600); do [[ -f "$CRAWL_TIMING_FLAG" ]] && break; sleep 0.5; done
   # From a recorded bug to pull request evidence (scripts/pr-evidence.py, docs/bug-to-pr.md), inside the image: a bug recorded
   # through --network-host, replayed on a base and a "fixed" launch, the one screen the change reaches walked against a map
   # of the base, and the Markdown with its pictures.
   python3 "$ROOT/scripts/pr-evidence-check.py" "$APK" "$OUT/pr-evidence" --image "$IMAGE" | tee "$OUT/pr-evidence-check.log"
-
-  # A skin drawn around the screen (docs/skins.md "Drawing"): the cutout and rounded corners the app is told, shot --skin's
-  # pixels, a rotation turning both, skin off and an unknown skin refused (the window's clicks are Mac only: --window there).
-  python3 "$ROOT/scripts/skin-window-check.py" "$APK" --docker "$IMAGE" --out "$OUT/skin" --port 7510 | tee "$OUT/skin-check.log"
 }
 CRAWL_LANES=()
 if part crawl; then CRAWL_LANES+=("crawl::crawl_lane_main"); fi
-if part evidence; then CRAWL_LANES+=("evidence-skin::crawl_lane_evidence_skin"); fi
+if part evidence; then CRAWL_LANES+=("evidence::crawl_lane_evidence"); fi
 run_lanes "${CRAWL_LANES[@]}"
 fi  # crawl, evidence
 
@@ -1169,22 +1169,17 @@ start_serve() {  # start_serve NAME PORT: a server with the options most checks 
 start_serve "$SERVE_NAME" "$SERVE_PORT"
 trap 'dump_serve_container "$SERVE_NAME" serve 0; docker rm -f "$SERVE_NAME" >/dev/null 2>&1 || true' EXIT
 wait_health "$SERVE_PORT" "$OUT/serve.token"
-# The timing-sensitive drag-window and real-time audio checks, with nothing but each other (half a core each) before the
-# parallel lanes start: at the default --in-flight, during a drag the window covers the 200 ms link and the video never drops to a keyframe (docs/serve.md
+# The timing-sensitive drag-window and real-time audio checks, one after the other before the parallel lanes start: at the
+# default --in-flight, during a drag the window covers the 200 ms link and the video never drops to a keyframe (docs/serve.md
 # "Stream"), and under parallel load audio underruns can break Opus packet lateness (120 ms budget) and SINAD.
-serve_lane_window() {
-  python3 "$ROOT/scripts/serve-check.py" "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" --ack-delay 200 --window-only \
-    --allow-origin https://dash.example | tee "$OUT/serve-check-window.log"
-}
+python3 "$ROOT/scripts/serve-check.py" "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" --ack-delay 200 --window-only \
+  --allow-origin https://dash.example | tee "$OUT/serve-check-window.log"
 # The app's sound in a tab (docs/serve.md "Sound"): 16-bit PCM, unchanged, for a tab that does not ask for Opus; Opus
 # packets for one that does (audiocodec=opus), decoded by the image's own libopus into the clip's tone (the test app's
 # Settings tab), and the switch back to PCM a page whose decoder fails sends.
-serve_lane_audio() {
-  APP_ID=$(curl -sf -H "Authorization: Bearer $(cat "$OUT/serve.token")" "http://127.0.0.1:$SERVE_PORT/api/apps" | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["id"])')
-  python3 "$ROOT/scripts/serve-audio-check.py" "http://127.0.0.1:$SERVE_PORT" "$APP_ID" --token "$OUT/serve.token" --opus required \
-    --decode-exec "docker exec -i $SERVE_NAME" | tee "$OUT/serve-audio-check.log"
-}
-run_lanes "serve-window::serve_lane_window" "serve-audio::serve_lane_audio"
+APP_ID=$(curl -sf -H "Authorization: Bearer $(cat "$OUT/serve.token")" "http://127.0.0.1:$SERVE_PORT/api/apps" | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["id"])')
+python3 "$ROOT/scripts/serve-audio-check.py" "http://127.0.0.1:$SERVE_PORT" "$APP_ID" --token "$OUT/serve.token" --opus required \
+  --decode-exec "docker exec -i $SERVE_NAME" | tee "$OUT/serve-audio-check.log"
 serve_lane_session() {
   python3 "$ROOT/scripts/serve-check.py" "http://127.0.0.1:$SERVE_PORT" --token "$OUT/serve.token" --max-upload-mb 64 \
     --allow-origin https://dash.example --device-size hd720=1280x720@1.5 --h264 required --vp9 required | tee "$OUT/serve-check.log"

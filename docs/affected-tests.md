@@ -250,8 +250,9 @@ manifest declares, which Robolectric creates for every test) selects every test 
 changes to the selection, the runner, or the test app's build and the files it breaks: `scripts/ci-changes.sh`) on the test app
 (`testapks/composeapp`). It records the suite, breaks the files below with changes that compile, builds both APKs once with
 Gradle, runs the whole suite on the broken build and then, for each file, only what `--affected-by` selects for it alone.
-Which file a failure is due to is known from its test's class, so a test missed for one file is not hidden by another
-file's selection. Measured when each file had a build of its own and the suite 42 tests:
+Which file a failure is due to is known from its test's class (`CASES` names the classes that notice each file, and
+`MainActivity.kt` takes the rest), so a test missed for one file is not hidden by another file's selection. A test not
+named there that starts to notice `NullBindingService.kt` or `SyncCache.java` counts for `MainActivity.kt`. Measured when each file had a build of its own and the suite 42 tests:
 
 | Broken file | Tests the break fails | Selected | All failures among them |
 |---|---|---|---|
