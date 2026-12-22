@@ -26,8 +26,8 @@ Both headless and with `--no-network`. The two installs are:
   `APKSIM_PACKAGE_DIR_ONLY=1` so the gate skips tarring and untarring) as a release would be. If Gradle gets HTTP 429
   fetching dependencies, setup retries after 20 and 60 seconds before failing.
 
-Both are trained the same way in parallel, on the same APK (`apksim --train --headless APK`, each with its own
-`APKSIM_HOME`), and both launch the anchor's own test app (`apksim-testapp-VERSION.apk` from the same release), so the
+Both are trained the same way (the anchor while this commit builds), on the same APK (`apksim --train --headless APK`,
+each with its own `APKSIM_HOME`), and both launch the anchor's own test app (`apksim-testapp-VERSION.apk` from the same release), so the
 APK never changes under the numbers: only the runtime does. Fresh APFS clones (`cp -Rc`) of the two trained homes are
 saved right after training so the memory gate below runs on untouched homes without re-downloading or re-training when
 `scripts/footprint-gate.json` pins the same anchor release.
@@ -55,6 +55,12 @@ see the same machine, so the gate judges only how they compare:
   a 50 ms regression, +28-43% warm, stayed inconclusive this way. Pooling the batches or pairing each round's two
   launches did not separate it either: the machine's speed changed by 2x between batches. A hosted runner running
   only this job is far from that.)
+- A batch ends early once the answer is clear, and only when it is a pass: from round `accept.from` on, a metric is
+  accepted when its launches so far are within the budget with p < `accept.p` (the same test, the other way round: this
+  commit's launches against the anchor's raised to the budget). A kind of launch whose metrics are all accepted is not
+  measured any more. A commit clearly over its budget is not accepted this way and gets every round of two batches.
+  Resampling the launches of 67 earlier jobs, the share of runs that fail stayed the same within the noise at each
+  slowdown tried (0 to +30%), and a run without one needed about half the rounds (10 of 20 warm, 4 of 8 for memory).
 - A gated metric no launch printed (a mark that needs `-Dapksim.timing=verbose`, a typo) ends the run with exit 2
   rather than passing unchecked.
 - A standby that dies while booting is started again and reported; it is a crash to look into, not a startup time.
@@ -99,6 +105,7 @@ grew to ±115 ms and the first batch was not significant, which is what the extr
   "anchor": "v0.90.0",        // the release measured against
   "runs": 20,                 // rounds per batch
   "alpha": 0.05,              // per batch; two batches must be over budget
+  "accept": {"from": 5, "p": 0.05},  // from this round on, a metric this surely within its budget is done
   "metrics": {"warm first frame": {"mode": "warm", "mark": "first-frame", "max_slower": 0.10, "slack_ms": 15}, ...}
 }
 ```
@@ -130,6 +137,7 @@ in MB, from macOS's `footprint PID` (dirty and compressed memory, what Activity 
   "anchor": "v0.90.0",        // the release measured against (can move independently of startup-gate.json)
   "runs": 8,                  // rounds per batch
   "alpha": 0.05,
+  "accept": {"from": 4, "p": 0.02},
   "metrics": {"idle footprint": {"mode": "memory", "mark": "idle footprint", "unit": "MB", "max_larger": 0.05,
                                  "slack_mb": 2}, ...}
 }

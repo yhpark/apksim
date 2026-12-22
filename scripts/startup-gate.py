@@ -365,7 +365,7 @@ def self_test():
         print(f"{'ok  ' if got == want else 'FAIL'} {name}: {got}")
         bad += got != want
     # Early acceptance: a head well within its budget ends its batch early, one kind of launch before the other; a head
-    # over budget is never accepted, so it gets every round of two batches, as without `accept`.
+    # clearly over budget is not accepted, so it gets every round of two batches, as without `accept`.
     both = {"warm": metrics["warm"], "cold": {"mode": "cold", "mark": "first-frame", "max_slower": 0.10, "slack_ms": 40}}
     for name, warm_ms, cold_ms, want in (
             ("clearly within budget: both kinds end at the first look", 190, 700, ({"warm": 5, "cold": 5}, ["ok", "faster"])),

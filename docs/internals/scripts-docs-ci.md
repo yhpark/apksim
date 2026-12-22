@@ -50,12 +50,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   against a stand-in apksim), `accounting.py` (what instrument.py says bounded a run: docs/parallel.md, "What bounded a run"),
   `suitetimes.py` (the test times a suite's runs leave for the next: docs/parallel.md, "Remembered times"),
   `suites.py` (instrument.py `--suites FILE`: several suites in one run, one budget, one summary and XML: docs/parallel.md,
-  "Several suites in one run"; `suites-check.py` in CI's tests leg, against instrument-check.py's stand-in apksim),
+  "Several suites in one run"; `suites-check.py` in CI's quick checks, against instrument-check.py's stand-in apksim),
   `workers.py` (instrument.py `--workers`: processes that stay up and take classes from one
   queue, docs/workers.md; `workers-check.py` checks them on the test app), `affected.py` (instrument.py's test-impact recording and selection and its
   time-balanced shards, see docs/affected-tests.md; `affected-check.py` checks them on the test app, breaking a file
   and rebuilding it), `capacity.py` (the machine's usable cores and memory, what `-j auto` and `--shards auto` make of them, and
-  the slots runs share with `APKSIM_JOBS`; `capacity-check.py` in CI's tests leg, made-up `/proc` and `/sys` trees and real
+  the slots runs share with `APKSIM_JOBS`; `capacity-check.py` in CI's quick checks, made-up `/proc` and `/sys` trees and real
   processes), `affected-ci.py` (a pull request's affected-tests plan from the default branch's published map:
   `meta`, `plan` and `run`, falling back to the whole suite with a reason when the map is missing, foreign or stale;
   `affected-ci-check.py` checks it on a made-up repository in CI's quick checks; docs/examples/affected-tests.yml),
@@ -106,7 +106,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `ClassCacheKeyCheck` on the built jar, that what the key leaves out outside `dev/apksim/` are same-kind copies of
   keyed jars' classes and that the key changes with the Android jar's name and the JDK's release;
   translator-and-caches.md),
-  `dex-cache-check.sh` (ci.yml's `tests` leg; `APP TEST OUT [IMAGE]`: two launches of `DexLoadingTest` tests on one
+  `dex-cache-check.sh` (ci.yml's `suites` leg; `APP TEST OUT [IMAGE]`: two launches of `DexLoadingTest` tests on one
   state folder, where the second translates no class the app loads at run time and a class a hot fix replaced stays
   replaced; a run that loads no code opens no cache for it; translator-and-caches.md "Code loaded at run time"),
   `check-class-cache-hints.sh` (CI quick check, `ClassCacheHintsCheck`: which load-hint lists `AppClasses.hintsUsable`
@@ -144,7 +144,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   against real time and onUserInteraction per input path, on the test app's `apksim://timer`), `idle-zoo-check.py` (`settle` against each source of "the app still has work" on `apksim://idle-zoo`, alone and in combinations, known failures in `idle-zoo-known.txt`; also against `--max-fps 10` with `--tag maxfps10`; by hand, not in CI), `bundle-index-check.py` (the bundle index and its merge, no apksim; CI quick check), `bundle-check.py` (failure
   bundles, see "Instrumentation tests"), `observer-gate.py` (a suite run plain and with every observer on, bundles
   of all tests, movies, the flight recorder's net and db channels and coverage, compared test by test: same tests, same
-  outcomes, observed wall time within a factor (3); `--compare` runs the comparison on two XMLs; `--window MODE` adds the test-run window (issue 881) to the observed run; CI's `tests-extra` leg runs it alone on a
+  outcomes, observed wall time within a factor (3); `--compare` runs the comparison on two XMLs; `--window MODE` adds the test-run window (issue 881) to the observed run; CI's `options` leg runs it alone on a
   subset: the UI-heavy classes and the FailureBundle* ones, run with `-e failOnPurpose true`; the whole test app's suite
   is 488 tests, 64 s plain on the Mac, and passes the gate),
   `beam-check.py` (`apksim beam` and
@@ -232,10 +232,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   not dropped; `OpusEncoder` where work/runtime has it: mono and stereo, closed twice, used after closing), `restart-check.py APK` (an app restarting its own process is launched again, docs/restart.md: a plain
   launch cold and warm, the processors' files read before and after, a serve session and, on a Mac, a beam session with an agent and state folder of its own;
   `--serve-url URL` checks a running server's session only, which ci-smoke's serve leg runs), `test-aot-check.py` (by hand, test app: the startup cache of a pair of APKs for test processes, `APKSIM_TEST_AOT`: which processes leave lists, one build, which use it and which do not, and that a test process does not define the last launch's classes ahead, and `instrument.py --workers` with and without the cache, its first worker filling the APKs' caches: used, no list left; launch.md), `slot-check.sh` (a data slot's /sdcard and Settings across launches, `SlotDevice`, and `--data-file`), `class-cache-fill-check.sh` (`apksim --prepare`: two at once, one
-  with nothing to do, a pack cut short, tests after it translating nothing, a listing while another process keeps the locks, and no class lost between test processes that save together; ci-smoke's device leg), `exit-check.py` (how a test run's process ends: with `_exit`, passing or failing, a worker after its units, a worker or pooled process given nothing; through the JVM's exit with `--jvm -Xlog` or `--debug`, and, outside an image, with `JAVA_TOOL_OPTIONS`, with `-XX:+PerfDataSaveToFile`, whose file must be there, and for a run that records a startup cache, which must write its whole configuration; ci.yml's `tests-extra` leg, in the image), `native-loader-check.sh` (Mac, ci.yml's `mac-native` job: `NativeLoaderTest`, `NativeBitmapTest`, `DexLoadingTest`, `ProcFilesTest` and `DescriptorOwnershipTest`, `native-stubs-check.py`, the loader tests again with `--move-shared-data`, `--skip-library` and `-Dapksim.nativeFallthrough=true`, two of them in a French locale, then `native-overflow-check.sh`; fails when a test was skipped in every run; ~10 s once built), `native-overflow-check.sh` (Mac, in `mac-native`: ELF code that overflows its stack on a Java thread and on a library thread ends with `exit 134: native crash: stack overflow (...)` naming the library, not a silent SIGILL; issue 876, native.md), `check-thread-priority.sh` (Mac, by hand: a headless instance's main, drawing and VM threads at a foreground app's priority, none with `-Dapksim.noBoost=true`; `ThreadQos`), `check-memory-pressure.sh` (`Host.Memory`: no collection during a launch or for pressure that was there before it, one for a rise afterwards; the level from a file), `standby-pool-check.sh` (`APKSIM_STANDBYS`: launches started together after a pool filled are all warm; ci-smoke's device part, in a container with `--init`), `standby-race-check.sh` (11 `--spawn-standby` 1 ms apart leave exactly one standby, its pid claimed and its socket answering: once a spawner's clean-up removed a fresh claim, two booted and the loser took the winner's socket with it; ci-smoke's device part), `serve-standby-check.py` (`apksim serve --max 1`: a standby ready before the session opens, none while the only session runs, one again once it ends; ci-smoke's serve leg, beside a read-only `work/cache` launch that must exit 2 with its one-line message, cold and warm), `standby-memory-check.sh` (no standby into memory already short: serve starts none, a standby asked for declines before its warm-up and leaves no claim, and one boots once memory is back; the level from a file through `JAVA_TOOL_OPTIONS`; ci-smoke's device part), `crossapp-check.py` (cross-app activities with the script as the system process, over `SystemLink`'s protocol: package visibility by `<queries>`, the test app's startActivityForResult answered and declined by the peer fixture, an activity that is not exported refused; the peer's AIDL service bound and called with a callback and a one-way call, ParcelFileDescriptors handed each way with their offset, 10,000 calls timed (under 1 ms each), a service that is not exported refused, unbinding, the peer's content provider used from the test app (the main thread waiting for it, the caller's identity, a file, one that is not exported refused), an explicit broadcast with a URI grant answered by the peer's broadcast, and the binding's death when the peer ends; ci-smoke's device part, when the peer APK was built), `relaunch.sh`,
+  with nothing to do, a pack cut short, tests after it translating nothing, a listing while another process keeps the locks, and no class lost between test processes that save together; ci-smoke's device leg), `exit-check.py` (how a test run's process ends: with `_exit`, passing or failing, a worker after its units, a worker or pooled process given nothing; through the JVM's exit with `--jvm -Xlog` or `--debug`, and, outside an image, with `JAVA_TOOL_OPTIONS`, with `-XX:+PerfDataSaveToFile`, whose file must be there, and for a run that records a startup cache, which must write its whole configuration; ci.yml's `options` leg, in the image), `native-loader-check.sh` (Mac, ci.yml's `mac-native` job: `NativeLoaderTest`, `NativeBitmapTest`, `DexLoadingTest`, `ProcFilesTest` and `DescriptorOwnershipTest`, `native-stubs-check.py`, the loader tests again with `--move-shared-data`, `--skip-library` and `-Dapksim.nativeFallthrough=true`, two of them in a French locale, then `native-overflow-check.sh`; fails when a test was skipped in every run; ~10 s once built), `native-overflow-check.sh` (Mac, in `mac-native`: ELF code that overflows its stack on a Java thread and on a library thread ends with `exit 134: native crash: stack overflow (...)` naming the library, not a silent SIGILL; issue 876, native.md), `check-thread-priority.sh` (Mac, by hand: a headless instance's main, drawing and VM threads at a foreground app's priority, none with `-Dapksim.noBoost=true`; `ThreadQos`), `check-memory-pressure.sh` (`Host.Memory`: no collection during a launch or for pressure that was there before it, one for a rise afterwards; the level from a file), `standby-pool-check.sh` (`APKSIM_STANDBYS`: launches started together after a pool filled are all warm; ci-smoke's device part, in a container with `--init`), `standby-race-check.sh` (11 `--spawn-standby` 1 ms apart leave exactly one standby, its pid claimed and its socket answering: once a spawner's clean-up removed a fresh claim, two booted and the loser took the winner's socket with it; ci-smoke's device part), `serve-standby-check.py` (`apksim serve --max 1`: a standby ready before the session opens, none while the only session runs, one again once it ends; ci-smoke's serve leg, beside a read-only `work/cache` launch that must exit 2 with its one-line message, cold and warm), `standby-memory-check.sh` (no standby into memory already short: serve starts none, a standby asked for declines before its warm-up and leaves no claim, and one boots once memory is back; the level from a file through `JAVA_TOOL_OPTIONS`; ci-smoke's device part), `crossapp-check.py` (cross-app activities with the script as the system process, over `SystemLink`'s protocol: package visibility by `<queries>`, the test app's startActivityForResult answered and declined by the peer fixture, an activity that is not exported refused; the peer's AIDL service bound and called with a callback and a one-way call, ParcelFileDescriptors handed each way with their offset, 10,000 calls timed (under 1 ms each), a service that is not exported refused, unbinding, the peer's content provider used from the test app (the main thread waiting for it, the caller's identity, a file, one that is not exported refused), an explicit broadcast with a URI grant answered by the peer's broadcast, and the binding's death when the peer ends; ci-smoke's device part, when the peer APK was built), `relaunch.sh`,
   `both.py`/`vshift.py` (emulator comparison),
   `device-probe-check.py APP TEST PROBE`, `gen-device-probe.py` and `gen-probe-sweep.py` (the device-difference probe against an API 37
-  emulator's table, the table, and the probe's list of SDK getters; they share `device_probe.py`; instrumentation-tests.md, CI's `tests-extra` leg),
+  emulator's table, the table, and the probe's list of SDK getters; they share `device_probe.py`; instrumentation-tests.md, CI's `options` leg),
   `check-asset-list.sh` (CI quick checks, `AssetListCheck`: what `AssetManager.list` names, and that 200 listings do not walk the framework jar 200 times; robolectric-overrides.md),
   `prof.py` (summarise macOS `sample` output), `prof-tree.py FILE` (a launch's sampled Java stacks, `-Dapksim.profile.out`, as a tree; launch.md "Profiling a launch"), `so-imports.py` (native import audit), `prepare-runtime.sh`,
   `gen-gles-shadows.py` (writes `gl/ShadowSimGLES20/30`), `jdi/Trace.java` and `jdi/Ret.java` (breakpoints and return
@@ -310,7 +310,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `promote-release.py` (a tag's release from main's candidate: `promote`, `candidate`, and its steps `mac`, `image`,
   `index`, `tag`, `check-image`), `promote-release-check.py` (CI quick check: it on a fake registry that wants a
   token and redirects blob reads, made-up runs and a made-up tarball, and `INERT` against release.yml's `paths-ignore`
-  on every file in the repository; no network, under a second) and `ci-wait-artifact.sh` (a job waits for another's
+  on every file in the repository; no network, under a second) `ci-leg.sh`, `ci-tests.sh`, `ci-lanes.sh`,
+  `ci-changes.sh`, `ci-builder.sh`, `ci-class-apks.sh`, `ci-load-image.sh` and `ci-visual-diff.sh` (what `ci.yml`'s jobs
+  run, "How long a pull request waits"; `ci-changes.sh --files < LIST` says what a list of files starts)
+  and `ci-wait-artifact.sh` (a job waits for another's
   artifact in the same run) (see "Releases" and "Releases from candidates"),
   `gen-device-skins.java` (every built-in skin, see `Fold`), `fold-frames.m` (the fold animation rendered
   from a skin's frames, no app: see `Fold`),
@@ -580,17 +583,36 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   on GitHub, release notes already published, which the changelog page repeats). In a built copy the host is
   otherwise only in the changelog page (GitHub's release notes link to the site) and its entry in `search.json`;
   the version picker, `versions.json` and every link between pages are relative.
-- `.github/workflows/ci.yml`: `build` (the runtime, the test app including `:app:assembleMinified` in one Gradle invocation overlapped with `scripts/build.sh`, and the Linux image with a GHCR BuildKit registry cache `ghcr.io/aglose/apksim-candidate:buildcache-amd64`), then `quick-checks` (`scripts/run-quick-checks.py -j 4`, all image-free checks in parallel — add new image-free quick checks to `CHECKS` in `scripts/run-quick-checks.py`, not as inline steps in `ci.yml`) alongside seven balanced `linux` legs (`app`, `serve`, `device-replay`, `crawl`, `affected`, `tests`, `tests-extra`: `scripts/ci-smoke.sh` runs independent lanes in parallel via `run_lanes`, keeping disjoint host ports per part — 7400/7401 main, 7403/7405/7407/7409/7410 aux, 7470/7480/7490 device, 7495-7498 replay/crawl, 7402-7405 serve — and writing `$OUT/lane-*.log`; `drive.py` accepts `APKSIM_DRIVE_TRIES` so free-port probes skip the 20 s retry loop; `crawl-check.py` supports `--parallel N` and `--signal-after-timing` so its timing-sensitive baseline/seeded walks run uncontended; `affected-check.py` uses `--shards 3`; `tests-extra` shards `--realtime-clock` across 4 cores, parallelizes the small mode runs, and keeps the hang and observer-gate checks alone), and `linux-smoke`, the required check, which passes when `changes`, `build`, `quick-checks` and every leg did.
-  `test-cpu-gate` (with the `build` job's image and the anchor's from GHCR, beside the legs; `linux-smoke` does not wait for
-  it) runs `scripts/test-cpu-gate.py --advisory`: a summary and a warning, never a failure, until about 30 jobs have shown
+- `.github/workflows/ci.yml` (why it is cut up this way: "How long a pull request waits" below). `changes`
+  (`scripts/ci-changes.sh`) says what a change can affect and runs the personal-information check. `build` does not wait
+  for it (it works out its own answer): the runtime, the test app with its minified and target-28 builds, and the Linux
+  image with the GHCR BuildKit cache `ghcr.io/aglose/apksim-candidate:buildcache-amd64`. `quick-checks`
+  (`scripts/run-quick-checks.py -j 4`) runs beside it: add an image-free check to `CHECKS` there, not as a step in
+  `ci.yml`. Then the `linux` legs, `app`, `serve`, `replay`, `crawl`, `suites` and `options`: what each runs is in
+  `scripts/ci-leg.sh`, which runs one on any machine with Docker (`scripts/ci-leg.sh replay`). `affected` runs beside
+  them when a change can reach it (all runs on `main`). `linux-smoke`, the required check, passes when `changes`,
+  `build`, `quick-checks` and `linux` did and `affected` did or was skipped.
+  - `scripts/ci-smoke.sh`'s parts are `app`, `timing`, `device`, `replay`, `crawl`, `evidence` and `serve`;
+    `scripts/ci-tests.sh`'s, the androidTest suite with `--instrument`, are `observer`, `suites` and `options`. Both run
+    lanes side by side with `run_lanes` (`scripts/ci-lanes.sh`), each writing `lane-*.log` and ending with a `lanes:` line
+    of seconds. `ci-leg.sh --check` (a quick check) fails for a part no leg runs and for a leg `ci.yml` does not name.
+  - Lanes need host ports of their own: 7400-7409 and 7420-7435 in `app` and `timing`, 7470/7480/7490 in `device`,
+    7495-7498 in `replay` and `crawl`, 7510 in `evidence`, 7402-7405 in `serve`. `drive.py` takes `APKSIM_DRIVE_TRIES`,
+    so a probe of a free port skips the 20 s of retries.
+  - What compares times, counts pictures or compares recorded pictures must not share its cores: `timing` and `observer`
+    run alone, `evidence` once two of the three replay lanes are done. A recording replayed on a full machine draws a
+    different frame at its marks ("diverged at point 4"), a decoder draws fewer than it must, and tests that follow the
+    real clock miss their deadlines: each happened while the legs were packed.
+  `test-cpu-gate` (with the `build` job's image and the anchor's from GHCR, after `linux-smoke`) runs
+  `scripts/test-cpu-gate.py --advisory`: a summary and a warning, never a failure, until about 30 jobs have shown
   the runner's spread; deleting `--advisory` makes it fail (docs/test-cpu-gate.md "Making it required").
-  `changed-lines` (issue 821, PRs with a build, informational and independent of `linux-smoke`) runs the debug suite in
+  `changed-lines` (issue 821, PRs that change the test app's own sources, after `linux-smoke`, informational) runs the debug suite in
   three containers, each with its own coverage and test-output folders. Keep retries with their shard so a retry cannot
   hide another shard's absence. `coverage-diff.py` merges even after a failed run, marks it partial and writes the job
   summary and `coverage-diff` artifact. A depth-two checkout includes the base parent of the merge commit the APK came
   from. Checked on a three-shard Mac run and the diff of PR 831 against JaCoCo XML (docs/coverage.md).
-  `build-arm64`, `linux-arm64` (`app`, `serve-tests`, `device-replay`, `crawl`) and `linux-smoke-arm64` (the arm64 image built on an arm64 runner in parallel with `build` using `ci-wait-artifact.sh` and `buildcache-arm64`, then checked in four parallel legs; on pull requests only when natives, the image, the Gradle build or the smoke script change, always on `main`; not required), and
-  `startup-gate` on an Apple Silicon runner (`macos-15`, or a self-hosted Mac while the `STARTUP_GATE_RUNNER` repository variable is set; caches `work/jdk-24` and Gradle on GitHub-hosted runners only, packages with `APKSIM_PACKAGE_DIR_ONLY=1` to skip tar/untar, trains both caches in parallel, snapshots fresh APFS clones of the newly trained homes for `footprint-gate` when both gates name the same anchor release; the Mac's job-started hook, `scripts/runner-job-started.sh`, refuses every other job and forks' pull requests: docs/startup-gate.md). A `changes` job runs the personal-information check and skips the build, test and Mac jobs for a pull request or push to `main` that
+  `build-arm64`, `linux-arm64` (`app`, `serve-tests`, `device-replay`, `crawl`) and `linux-smoke-arm64` (the arm64 image built on an arm64 runner with `buildcache-arm64`, then checked in four parallel legs; on pull requests after `linux-smoke` and only when natives, the image, the Gradle build or a native fixture change, always on `main`; not required), and
+  `startup-gate` on an Apple Silicon runner (`macos-15`, or a self-hosted Mac while the `STARTUP_GATE_RUNNER` repository variable is set; caches `work/jdk-24` and the runtime's libraries (`work/lib`, `work/runtime/lib`) on GitHub-hosted runners only, trains the anchor while this commit builds, packages with `APKSIM_PACKAGE_DIR_ONLY=1` to skip tar/untar, snapshots fresh APFS clones of the newly trained homes for `footprint-gate` when both gates name the same anchor release; the Mac's job-started hook, `scripts/runner-job-started.sh`, refuses every other job and forks' pull requests: docs/startup-gate.md). A `changes` job runs the personal-information check and skips the build, test and Mac jobs for a pull request or push to `main` that
   touches only Markdown, `.txt`, `docs/`, `.claude/`, LICENSE or NOTICE, and `startup-gate` for one that touches
   nothing a packaged Mac launch is built from (only the test app, `docker/`, `native/linux/`, CI's check scripts or
   Python tools; skipped jobs count as passed for the required checks, which a workflow path filter would leave pending).
@@ -629,11 +651,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   to be let start, a change of who may write); `gh workflow run outside-approval.yml` does not wait for that. A bot's pull request counts as outside. Two
   open pull requests with the same head commit share one status, which waits while either does. Not covered:
   whoever is on the ruleset's bypass list can still merge without it.
-  `.github/workflows/visual-diff.yml` restores the Gradle cache of `ci.yml`'s `build` job (`GRADLE_BUILD_ACTION_CACHE_KEY_JOB`).
-  Its pull request runs may not save a cache, so without that they took the newest of any job, mostly one without
-  Robolectric or the test app's libraries. On 21 December 2026 (200 jobs) 8 failed on Maven Central's HTTP 429, none of
-  the 12 that had `build`'s; fetching the libraries took those 5-11 s, and 26-284 s with the `linux` and `apks` jobs'
-  caches. A changed version is still fetched.
+  `.github/workflows/visual-diff.yml` (`goldens`) holds only the guard for committed goldens, which labelling a pull
+  request runs again; the screens are drawn by `ci.yml`'s `visual-diff` (docs/visual-diff.md, `scripts/ci-visual-diff.sh`).
+  `.github/actions/linux-build` keeps two things in Actions' cache, whole, under a hash of what they are made of: the
+  runtime's libraries (`gradle deps` and what `build.sh` relocates) and the test app's APKs. With both found there no Gradle
+  runs. Only what `main` saved is there for every pull request; a pull request's own is there for its next pushes. A
+  changed version, or any file under `testapks/composeapp`, is another key. Without them Gradle's own cache matters:
+  Maven Central answered 429 to jobs that had none (21 December 2026: 8 of 200 jobs).
   `.github/workflows/corpus.yml` (docs/corpus.md "The baseline"): nightly and by hand, `linux-build` (no test app),
   `corpus.py --selftest`, then `corpus.py` over `scripts/corpus.json`, red for a finding `corpus-baseline.json` lacks;
   beside it `mac-imports`, the imports alone against the Mac's shim. The `launch` job (weekly, on main catalog pushes and by hand): the image
@@ -649,3 +673,34 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   cache, `throughput.py` in one container beside `instrument.py`) and `mac` (`macos-15`, built and cached as `mac-native`,
   then trained) measure the test app's suite. The table is each job's summary, the JSON, logs and JUnit XML its artifact.
   Not run yet: GitHub starts a dispatched workflow only once the file is on `main` (checked with actionlint).
+
+## How long a pull request waits
+
+From a push to every required check green: a median of 26.4 minutes before 22 December 2026 (quarters 17.2 and 32.1, the
+runs GitHub still had), 14 of them work on the longest path and the rest waiting for runners. The account runs 20 jobs at
+once, 5 of them on Macs, for every branch and `main` together, so a job no required check needs still delays one that is.
+What was changed, and what keeps it short:
+
+- **The longest path is `build`, then one leg.** `build` does not wait for `changes`. Its Gradle work comes whole from
+  Actions' cache, the image's cached layers are pulled while the runtime compiles (`ci-builder.sh`,
+  `docker-build.sh --prefetch`), and the image goes from BuildKit to a compressed file without Docker in between
+  (`docker-build.sh --save`).
+- **Classes are translated once.** A container starts from the image, whose class cache was empty: each of a leg's ~50
+  launches spent about 6 CPU-seconds translating the same APK (10.2 against 3.7 for a first launch). `build` translates the
+  test APKs once (the Dockerfile's `ci-classes`, `docker-build.sh --classes`) and `ci-load-image.sh` lays the packs over
+  the image as `apksim:ci`. `apksim:shipped` is the image as released: the first launch, the first launch of the minified
+  app, the whole suite in one process and code loaded at run time are checked on it (`SHIPPED_IMAGE`). The packs are for
+  this runtime alone (their folder is its hash), so stale ones cannot be used.
+- **Six legs of about the same length.** More, shorter legs wait longer for runners than they save, and each spends half
+  a minute fetching the image. A new check goes into a leg with room, beside something that waits; look at the `lanes:`
+  lines of a run first. Most checks wait more than they work: the app leg, one session of five minutes for the most part,
+  kept 1.1 of its 4 cores busy, and is now seven sessions beside each other.
+- **Nothing advisory before `linux-smoke`.** `test-cpu-gate`, `visual-diff`, `changed-lines`, `mac-native` and the arm64
+  jobs start after it on a pull request. `affected`, and the arm64 jobs, only for changes that can reach them.
+- **`startup-gate` stops when it knows.** A commit well within its budget is accepted before the 20 rounds are over
+  (docs/startup-gate.md); one near or over it is measured as long as before.
+- **The same suite is not run for each question.** The run with two tests that end their process is also the sharded run
+  (`ci-tests.sh`, `suite_sharded`).
+
+Not done: Macs and runners are the account's. With 40 jobs at once (GitHub Pro) the same jobs, replayed through the
+recorded pushes, wait about a minute less in the median and much less at the worst.

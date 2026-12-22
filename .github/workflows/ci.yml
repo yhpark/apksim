@@ -114,7 +114,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: scripts/ci-changes.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$BASE" "$HEAD_SHA"
-      # With the same app targeting SDK 28 (app/build-t28/, docs/conformance.md): ci-tests.sh's `modes` runs the
+      # With the same app targeting SDK 28 (app/build-t28/, docs/conformance.md): ci-tests.sh's `options` runs the
       # target-dependent classes on it.
       - name: Build the runtime and the test app (debug, androidTest, uiserver, peer, probe, minified, target 28)
         if: steps.diff.outputs.code != 'false'
